@@ -157,7 +157,8 @@ test('Friday lock, commissioner override, and no changes to sealed cards',async(
 
  const script=read('docs/app.js'), html=read('docs/index.html');
  const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(scripts,['config.js','season.js','history.js','app.js']);
+ assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','app.js']);
+  assert.equal(read('index.html').replaceAll('"docs/','"'),html);
 async function open(invite="",saved={}){
   const nodes={};
   function node(name){
