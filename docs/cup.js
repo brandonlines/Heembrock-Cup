@@ -134,9 +134,9 @@ function liveUpdates(){
  window.addEventListener('pagehide',()=>{if(card.pending)saveChanges()});
  document.addEventListener('visibilitychange',()=>{
   if(document.hidden){if(card.pending)saveChanges()}
-  else{refreshPrivate();refreshBoard()}
+  else{refreshPrivate();refreshBoard();refreshLeague(true)}
  });
- setInterval(()=>{if(!document.hidden){refreshPrivate();refreshBoard()}},60000);
+ setInterval(()=>{if(!document.hidden){refreshPrivate();refreshBoard();refreshLeague(true)}},60000);
 }
 function mailNotice(kind){
  if(!publicData.mailEnabled||!contactVerified)return '';

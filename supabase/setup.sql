@@ -55,6 +55,11 @@ alter table heembrock_private.cards
   add column if not exists registration_hash bytea,
   add column if not exists verified boolean not null default false,
   add column if not exists excluded boolean not null default false;
+-- Existing submissions stay private unless their owner chooses league sharing.
+-- This permission is independent of display on the public standings.
+alter table heembrock_private.cards
+  add column if not exists league_mode text not null default 'private'
+    check (league_mode in ('private','number','name'));
 -- Private unsent drafts. A revision belongs to a card, even after link replacement.
 alter table heembrock_private.cards
   add column if not exists draft jsonb,
@@ -241,7 +246,7 @@ $fn$;
 create or replace function heembrock_private.card_view(c heembrock_private.cards)
 returns jsonb language sql stable set search_path='' as $fn$
   select jsonb_build_object('label',heembrock_private.card_label(c.id),'profile',c.profile,
-    'verified',c.verified,'excluded',c.excluded,'reminders',c.reminders,
+    'verified',c.verified,'excluded',c.excluded,'reminders',c.reminders,'leagueMode',c.league_mode,
     'revision',c.revision,'draft',case when c.excluded then null else c.draft end,
     'mail',coalesce((select jsonb_object_agg(kind,state) from heembrock_private.delivery
       where card_id=c.id and epoch=c.mail_epoch),'{}'::jsonb),
@@ -292,7 +297,7 @@ returns jsonb language sql stable set search_path = '' as $fn$
     'time',floor(extract(epoch from clock_timestamp())*1000),
     'access',jsonb_build_object('enabled',s.code_hash is not null,'verify',s.verify_email),
     'cutoff',s.cutoff, 'closed',s.closed, 'winners',s.winners,'total',s.total,
-    'syncDrafts',true,'mailEnabled',s.mail_enabled,'autoScores',s.scores_enabled,'details',s.score_details,
+    'leagueAvailable',true,'syncDrafts',true,'mailEnabled',s.mail_enabled,'autoScores',s.scores_enabled,'details',s.score_details,
     'board',coalesce((select jsonb_agg(jsonb_build_object(
       'name',profile->>'name','points',pts,'gap',gap,'rank',pos
     ) order by pos,profile->>'name') from places where profile->'visible'='true'::jsonb),'[]'::jsonb),
@@ -305,7 +310,7 @@ $fn$;
 create or replace function heembrock_private.admin_view(invitation text)
 returns jsonb language sql stable set search_path = '' as $fn$
   select jsonb_build_object(
-    'invite',invitation,
+    'invite',invitation,'leagueAvailable',true,
     'settings',jsonb_build_object('version',s.version,'cutoff',s.cutoff,'closed',s.closed,
       'winners',s.winners,'total',s.total),
     'access',jsonb_build_object('enabled',s.code_hash is not null,'verify',s.verify_email),
@@ -321,6 +326,7 @@ returns jsonb language sql stable set search_path = '' as $fn$
     ) order by c.issued) from heembrock_private.cards c),'[]'::jsonb),
     'entries',coalesce((select jsonb_agg(to_jsonb(e)||jsonb_build_object(
       'profile',c.profile,'label',heembrock_private.card_label(c.id),'excluded',c.excluded,
+      'leagueMode',c.league_mode,
       'points',(select sum(heembrock_private.points(g.id,e.stamp,g.kickoff,e.picks->>g.id::text,s.winners->>g.id::text)) from heembrock_private.games g)
     ) order by e.stamp) from heembrock_private.entries e join heembrock_private.cards c using(id)),'[]'::jsonb),
     'log',coalesce((select jsonb_agg(jsonb_build_object('stamp',to_char(a.stamp at time zone 'UTC','YYYY-MM-DD HH24:MI:SS'),
@@ -346,6 +352,34 @@ begin
   if payload->>'season' is distinct from '2026-27-v2' or octet_length(payload::text)>65000
   then return jsonb_build_object('error','Invalid season or request. Refresh the site.'); end if;
   if op='public' then return heembrock_private.public_view(secret); end if;
+
+  -- The public action never includes a pick. Only a submitted, active card
+  -- can open this read-only projection, after the server's entry window shuts.
+  -- Acquire locks in the same order as settings, exclusions and submissions.
+  if op='league' then
+    select * into s from heembrock_private.pool where id for share;
+    select x.* into c from heembrock_private.cards x
+      join heembrock_private.entries e on e.id=x.id
+      where h in (x.key_hash,x.mail_hash) and not x.excluded for share of x;
+    if not found then return jsonb_build_object('error','Open an active submitted card to see the league.'); end if;
+    if not s.closed and clock_timestamp()<s.cutoff then
+      return jsonb_build_object('error','League picks unlock when entries close.');
+    end if;
+    -- Explicit allowlist. The row number is only for distinguishing entries
+    -- in this snapshot. There are no card IDs, receipts, contacts or drafts.
+    with active as (
+      select row_number() over(order by x.id) as entry_no, x.id=c.id as mine,
+          x.league_mode as sharing, x.profile->>'name' as nickname, e.picks, e.tie
+        from heembrock_private.entries e join heembrock_private.cards x using(id)
+        where not x.excluded
+    )
+    select jsonb_build_object('winners',s.winners,'total',s.total,'field',count(*),
+      'rows',coalesce(jsonb_agg(jsonb_build_object('num',entry_no,'mine',mine,
+        'name',case when sharing='name' then nickname end,'picks',picks,'tie',tie)
+        order by entry_no) filter(where mine or sharing in ('number','name')),'[]'::jsonb))
+      into data from active;
+    return data;
+  end if;
 
   if op in ('manage','create','rotate','archive','scores','settings','access','exclude','automation','sendCopy') then
     select * into s from heembrock_private.pool where admin_hash=h for update;
@@ -509,6 +543,11 @@ begin
   if c.excluded and op not in ('me','delete') then
     return jsonb_build_object('error','The commissioner has excluded this card. Contact them for help.');
   end if;
+  if op in ('submit','profile') and payload ? 'leagueMode' and
+     (jsonb_typeof(payload->'leagueMode') is distinct from 'string'
+        or payload->>'leagueMode' not in ('private','number','name')) then
+    return jsonb_build_object('error','Choose who can see your picks.');
+  end if;
   if op='verifyContact' then
     if c.profile is null or not exists(select 1 from auth.users u where u.id=auth.uid()
         and u.email_confirmed_at is not null and lower(u.email)=lower(c.profile->>'email'))
@@ -542,12 +581,13 @@ begin
       then return jsonb_build_object('error','That player name and email are already used.'); end if;
     end if;
     update heembrock_private.cards set profile=jsonb_build_object('name',shortname,'email',email,'visible',data->'visible'),
+      league_mode=coalesce(payload->>'leagueMode',c.league_mode),
       verified=c.verified and lower(email)=lower(coalesce(c.profile->>'email','')),
       reminders=c.verified and lower(email)=lower(c.profile->>'email') and coalesce(payload->'reminders'='true'::jsonb,c.reminders),
       mail_epoch=case when lower(email)<>lower(coalesce(c.profile->>'email','')) then gen_random_uuid() else c.mail_epoch end
       where id=c.id returning * into c;
   elsif op='delete' then
-    update heembrock_private.cards set profile=null,verified=false,reminders=false,mail_epoch=gen_random_uuid() where id=c.id returning * into c;
+    update heembrock_private.cards set profile=null,league_mode='private',verified=false,reminders=false,mail_epoch=gen_random_uuid() where id=c.id returning * into c;
   elsif op='submit' then
     submitted := clock_timestamp();
     if s.closed or submitted>=s.cutoff then return jsonb_build_object('error','Entries are closed.'); end if;
@@ -561,7 +601,8 @@ begin
     if msg is not null then return jsonb_build_object('error',msg); end if;
     insert into heembrock_private.entries(id,stamp,picks,tie)
       values(c.id,submitted,payload->'picks',(payload->>'tie')::integer);
-    update heembrock_private.cards set draft=null,revision=revision+1 where id=c.id returning * into c;
+    update heembrock_private.cards set draft=null,revision=revision+1,
+      league_mode=coalesce(payload->>'leagueMode','private') where id=c.id returning * into c;
     perform heembrock_private.enqueue(c,'receipt');
   end if;
   -- Do not let an earlier mailbox retain access to a changed contact.

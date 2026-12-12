@@ -157,7 +157,7 @@ test('Friday lock, commissioner override, and no changes to sealed cards',async(
 
  const script=read('docs/app.js'), html=read('docs/index.html');
  const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','cup.js','app.js']);
+ assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','cup.js','league.js','app.js']);
   assert.equal(read('index.html').replaceAll('"docs/','"'),html);
 async function open(invite="",saved={},mail=null){
   const nodes={};
@@ -195,7 +195,7 @@ async function open(invite="",saved={},mail=null){
    }});
   const run=s=>vm.runInContext(s,cx);
   run('const SUPABASE_URL="https://test.supabase.co",SUPABASE_PUBLISHABLE_KEY="sb_publishable_test";');
-  run(season);run(read('docs/history.js'));run(read('docs/cup.js'));await run(script);
+  run(season);run(read('docs/history.js'));run(read('docs/cup.js'));run(read('docs/league.js'));await run(script);
   assert.ok(run('connected'));return run;
  }
 test('the static frontend submits via the Supabase RPC and retrieves the same locked receipt',async()=>{
@@ -542,4 +542,168 @@ test('all-time stats use confirmed IDs, preserve ties and exclude provisional re
  assert.equal(combined[0].average,'13.0');
  assert.equal(combined[1].titles,1);
  assert.match(client('activeYear="Career";historyPage();main.innerHTML'),/All-time rankings/);
+});
+
+test('league visibility requires a submitted card and server lock, with named, numbered and private consent',async()=>{
+ await simulate(first);
+ const toggle=async closed=>{
+  const r=await admin('settings',{closed,version:(await admin('manage')).settings.version,cutoff:DEADLINE,reason:'League test'});
+  assert.ok(r.settings,r.error);
+ };
+ await toggle(false);
+ const cleared=await admin('scores',{winners:{},version:(await admin('manage')).settings.version,total:null});
+ assert.ok(cleared.settings,cleared.error);
+ const {code}=await access(true,false);
+ const draft=await create(),a=await create(),b=await create(),c=await create();
+ for(const [k,name] of [[a,'League Captain'],[b,'Hidden Nickname'],[c,'Private Captain']]){
+  assert.ok((await rpc('profile',{key:k,profile:player(name)})).profile);
+ }
+ const submit=(k,leagueMode,tie)=>rpc('submit',{key:k,picks:picksAt(first,+(k===b)),leagueMode,tie});
+ assert.ok((await submit(a,'wrong',34)).error);
+ const accepted=await submit(a,'name',34);
+ assert.equal(accepted.leagueMode,'name');
+ assert.equal((await submit(b,'number',19)).leagueMode,'number');
+ assert.equal((await submit(c,undefined,67)).leagueMode,'private');
+ const get=k=>rpc('league',{key:k});
+ assert.match((await get(a)).error,/close/);
+ const before=await admin('manage');
+ const cRow=before.entries.find(e=>e.receipt===accepted.entry.receipt);
+ assert.equal(cRow.leagueMode,'name');
+ assert.equal(before.entries.filter(e=>e.leagueMode!=='private').length,2);
+ const commish=await open(a);
+ await commish(`adminKey=${JSON.stringify(key)};manage()`);
+ await commish("openLeague('sheet','admin')");
+ assert.match(commish('main.innerHTML'),/Private Captain/);
+ assert.ok(commish('league.rows.length===league.field'));
+ commish("logout()");
+ assert.equal(commish('league'),null);
+ assert.doesNotMatch(commish('main.innerHTML'),/Private Captain/);
+ await toggle(true);
+ for(const k of [undefined,key,code,draft,'wrong'])assert.ok((await get(k)).error);
+ const pub=await rpc('public',{key:a});
+ assert.ok(pub.leagueAvailable&&!JSON.stringify(pub).includes('"picks"'));
+ const group=await get(a);
+ assert.equal(group.rows.length,2);
+ assert.ok(group.field>2);
+ assert.deepEqual(group.rows.map(r=>r.tie).sort(),[19,34]);
+ for(const row of group.rows)assert.deepEqual(Object.keys(row).sort(),['mine','name','num','picks','tie']);
+ assert.equal(group.rows.find(r=>r.mine).name,'League Captain');
+ assert.equal(group.rows.find(r=>!r.mine).name,null);
+ assert.doesNotMatch(JSON.stringify(group),/Private Captain|Hidden Nickname|@|receipt|email|stamp|hash/);
+ assert.ok(!JSON.stringify(group).includes(cRow.id));
+ assert.equal((await get(c)).rows.length,3);
+ const client=await open(a);
+ await client("go('standings');openLeague('sheet','player')");
+ assert.match(client('main.innerHTML'),/Partial league/);
+ assert.doesNotMatch(client('main.innerHTML'),/Private Captain|Hidden Nickname/);
+ await client("openLeague('whatif','player')");
+ const initial=client('JSON.stringify([card,league.winners,publicData.winners,scoreDraft])');
+ client("chooseTrial(7,1);chooseTrial(40,1);chooseTrial(7,0)");
+ assert.equal(client("league.trial[40]"),undefined);
+ client("resetTrial();showWinningPath()");
+ assert.ok(client("Object.keys(league.trial).length>0"));
+ assert.equal(client("poolLeague.rank(league.rows,trialWinners(),trialTotal()).find(e=>e.mine).rank"),1);
+ assert.equal(client('JSON.stringify([card,league.winners,publicData.winners,scoreDraft])'),initial);
+ assert.deepEqual((await rpc('me',{key:a})).entry,accepted.entry);
+ await toggle(false);
+ assert.ok((await get(a)).error);
+ await client("refreshLeague()");
+ assert.equal(client('league'),null);
+ await simulate(DEADLINE);
+ assert.equal((await get(a)).rows.length,2);
+ assert.ok((await rpc('profile',{key:b,profile:player('Hidden Nickname'),leagueMode:'private'})).profile);
+ assert.equal((await get(a)).rows.length,1);
+ await rpc('delete',{key:a});
+ assert.equal((await get(b)).rows.length,1);
+ assert.equal((await rpc('me',{key:a})).leagueMode,'private');
+ await exclude(cRow.id,true);
+ assert.ok((await get(a)).error);
+ assert.equal((await get(c)).field,group.field-1);
+ await exclude(cRow.id,false);
+ const rotated=await admin('rotate',{id:cRow.id});
+ assert.ok((await get(a)).error);
+ assert.ok((await get(rotated.invite)).rows.length);
+});
+
+const engine=vm.runInNewContext(season+read('docs/league.js')+';poolLeague');
+test('a path to first respects missed bonuses, voids, eliminated teams, tied places and fixed totals',()=>{
+ const [a,b]=engine.demo().rows;
+ const copy={...a,num:2};
+ const standings=(rows,w={},t=null)=>engine.rank(rows,w,t);
+ const pair=[a,copy];
+ assert.equal(standings(pair)[0].points,3);
+ assert.equal(standings(pair)[0].ceiling,50);
+ const lateCard={...b,picks:{...b.picks}};
+ delete lateCard.picks[2];
+ assert.equal(standings([lateCard],{2:b.picks[2]})[0].points,3);
+ assert.equal(standings([lateCard],{1:'VOID',2:'VOID'})[0].ceiling,47);
+ assert.equal(standings([a],{2:a.picks[2]})[0].points,4);
+ assert.equal(engine.path(pair,1,{},null).best.alone,false);
+ const diff=[a,{...copy,tie:44}];
+ assert.equal(engine.path(diff,1,{},null).best.alone,true);
+ assert.equal(engine.path(diff,1,{},44).best,null);
+ assert.equal(engine.path(diff,1,{},49).best.alone,false);
+ assert.equal(engine.path(diff,1,{48:'VOID'},44).best.alone,false);
+ assert.equal(engine.path(diff,1,{},44,1).truncated,true);
+ const losing={...a.picks};
+ assert.equal(engine.path([a,b],2,losing,null).best,null);
+ const opp=sides(games[6],{}).find(t=>t!==a.picks[7]);
+ const follow={...a,picks:{...a.picks,40:a.picks[7],46:a.picks[7],48:a.picks[7]}};
+ assert.equal(standings([follow],{7:opp})[0].ceiling,46);
+});
+
+test('league solver matches exhaustive finishes and every displayed winning path is legal',()=>{
+ const {rows,winners}=engine.demo();
+ const {cleanPicks}=vm.runInNewContext(season+';({cleanPicks})');
+ const fixed={...winners};
+ for(const g of games.slice(29,45))fixed[g.id]=sides(g,fixed)[0];
+ delete fixed[45];
+ for(const t of [40,null,52]){
+  for(const e of rows){
+   let correct=0;
+   for(let mask=0;mask<16;mask++){
+    const w={...fixed};
+    for(const g of games.slice(44))w[g.id]=sides(g,w)[mask>>(g.id-45)&1];
+    const projected=engine.rank(rows,w,t??e.tie);
+    if(projected.find(x=>x.num===e.num).rank===1)correct=Math.max(correct,projected[1].rank===1?1:2);
+   }
+   const {best,truncated}=engine.path(rows,e.num,fixed,t);
+   assert.equal(truncated,false);
+   assert.equal(!best?0:best.alone?2:1,correct);
+   if(best)assert.deepEqual({...cleanPicks(best.winners,true)},{...best.winners});
+  }
+ }
+ for(const r of rows){
+  const {best}=engine.path(rows,r.num,winners,null);
+  if(!best)continue;
+  assert.deepEqual({...cleanPicks(best.winners,true)},{...best.winners});
+  assert.equal(engine.rank(rows,best.winners,best.total).find(x=>x.num===r.num).rank,1);
+ }
+});
+
+test('submission explicitly chooses sharing, then profile changes never edit picks or public visibility',async()=>{
+ await simulate(first);
+ const k=await create(),client=await open(k);
+ await client('editProfile({name:"League Tester",email:"",visible:false})');
+ client('card.tie=48;for(const g of available())pick(g.id,0);review();confirmCard()');
+ assert.match(client('modal.innerHTML'),/League pick sharing/);
+ assert.match(client('modal.innerHTML'),/disabled selected>Choose how to share/);
+ await client(`const choice={value:'',reported:false,reportValidity(){this.reported=true}};modal.querySelector=s=>s==='#leagueMode'?choice:null;seal()`);
+ assert.ok(client('choice.reported&&!sealed'));
+ await client("choice.value='number';seal()");
+ const sealed=(await rpc('me',{key:k})).entry;
+ assert.ok(sealed.receipt);
+ assert.equal(client('leagueMode'),'number');
+ await client("submitForm({id:'identity',values:{name:'League Tester',email:'',leagueMode:'name'}})");
+ const updated=await rpc('me',{key:k});
+ assert.equal(updated.leagueMode,'name');
+ assert.equal(updated.profile.visible,false);
+ assert.deepEqual(updated.entry,sealed);
+ await simulate(DEADLINE);
+ const league=await rpc('league',{key:k});
+ assert.equal(league.rows.length,1);
+ await client("sync()");
+ await client("go('standings');openLeague('whatif','player')");
+ assert.match(client('main.innerHTML'),/No visible rivals/);
+ assert.doesNotMatch(client('main.innerHTML'),/Show winning path/);
 });

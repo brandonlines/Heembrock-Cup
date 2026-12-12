@@ -231,3 +231,91 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--green)}
  .careers td:nth-child(2) small{max-width:70px}
  .careers tbody td:last-child{font-size:14px;color:var(--pine)}
 }
+
+/* League comparison and local scenario workspace */
+.section.league{max-width:1160px}
+.league-tabs{margin-bottom:15px}
+.league-help,.league-controls,.league-caption,.sheet-key,.trial-title,.trial-progress{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.league-help,.league-note{padding:14px 16px;background:var(--light);color:var(--pine);border-radius:10px;font-size:14px;margin:12px 0}
+.league-help{justify-content:space-between}
+.league-note.warn{background:#fff0cf;color:#764514}
+.league-caption{font-size:14px;margin-top:4px}
+.league-controls{margin:18px 0;align-items:end}
+.league-controls label{display:grid;gap:5px;min-width:0;max-width:100%;font-weight:650;font-size:13px}
+.league-controls select{min-width:180px;max-width:360px}
+.league-controls button{min-height:44px;margin-left:auto}
+.league-admin h2{margin:0}
+.sheet-key{font-size:13px;color:#576d63;margin-bottom:10px}
+.sheet-key span:last-child{margin-left:auto}
+.league-scroll,.project-scroll{overflow:auto;overscroll-behavior-x:contain;isolation:isolate}
+.league-scroll{max-height:68vh;border:1px solid #ccd5cd;background:white;border-radius:12px}
+.league-table,.project-scroll table{border-collapse:separate;border-spacing:0;font-size:13px}
+.league-table td,.league-table th{min-width:126px;text-align:center;color:var(--ink);font-weight:550;padding:11px 8px;border-right:1px solid #e6ece6}
+.league-table th,.project-scroll th{text-transform:none;letter-spacing:0;font-size:13px;font-weight:700}
+.league-table th:first-child{min-width:172px;max-width:192px;text-align:left;position:sticky;left:0;background:#f8faf6;z-index:1;padding-left:14px}
+.league-table thead th,.league-table thead th:first-child{position:sticky;top:0;color:white;z-index:2;background:var(--pine);border-color:#ffffff25}
+.league-table thead th:first-child{z-index:3}
+.league-table thead th:nth-child(2){color:var(--gold)}
+.league-table small{display:block;margin-top:4px;font-size:11px;color:inherit;font-weight:500}
+.league-table thead small{color:#deeee7}
+.league-table tbody th small{color:#52665d}
+.league-table td:nth-child(2){box-shadow:inset 3px 0 0 var(--gold)}
+.league-table .cell-muted{font-weight:450;color:#65756d;background:#f4f6f1}
+.league-table .cell-right{background:#e4f4e8;color:#0b5932}
+.league-table .cell-wrong{background:#fff1eb;color:#963d2f}
+.league-table tbody tr:hover td{filter:brightness(.97)}
+.scenario-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(365px,1fr);gap:20px;align-items:start}
+.trial-list,.path-card,.projection{min-width:0;padding:20px;background:white;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.trial-summary{min-width:0;grid-area:1/2;position:sticky;top:16px;gap:0}
+.trial-title,.trial-progress{justify-content:space-between;flex-wrap:nowrap;font-size:14px}
+.trial-title b{overflow-wrap:anywhere}
+.trial-title span{font-size:12px;white-space:nowrap;color:var(--muted)}
+.path-card{background:var(--pine);color:white;border-color:var(--pine)}
+.path-card .trial-title{color:#ffe9b5}
+.path-card .trial-title span{color:#d7eadf}
+.path-card h2{margin:10px 0 15px}
+.path-card .solid{background:var(--gold);color:#172f28;margin-top:14px}
+.path-card p,.projection p,.trial-list p{font-size:13px;margin-top:10px}
+.path-card p{color:#d7eadf}
+.trial-stat{display:grid;grid-template-columns:repeat(3,1fr);font-size:12px;color:#d7eadf}
+.trial-stat b{display:block;font-size:22px;color:white;font-variant-numeric:tabular-nums}
+.projection{margin-top:12px;padding:16px}
+.project-scroll{max-height:clamp(145px,calc(100vh - 508px),440px);margin-top:8px}
+.project-scroll th,.project-scroll td{white-space:nowrap;text-align:right;padding:8px 6px;font-weight:500}
+.project-scroll th{position:sticky;top:0;background:white;font-size:12px}
+.project-scroll th:first-child,.project-scroll td:first-child{width:auto;min-width:68px;white-space:normal;text-align:left}
+.project-scroll .tracked{background:var(--light);color:var(--pine);box-shadow:inset 3px 0 var(--gold)}
+.trial-list #trialTie{display:flex;align-items:end;gap:10px;margin-bottom:12px}
+#trialTie label{flex:1;min-width:0}
+#trialTie button{min-height:44px}
+.trial-game{border-top:1px solid var(--line);padding:16px 0}
+.trial-game:last-child{padding-bottom:0}
+.trial-teams{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}
+.trial-teams button{min-height:44px;border-radius:8px;padding:8px;color:var(--pine);font-size:14px;background:#f7faf5;border:1px solid #d6e1d8}
+.trial-teams button:disabled{color:#65756d;background:#fafaf8;font-weight:450}
+.trial-teams button[aria-pressed=true]{background:var(--pine);color:white;border-color:var(--pine)}
+.trial-teams span{color:#946107}
+.trial-teams [aria-pressed=true] span{color:var(--gold)}
+.trial-game small{display:block;margin-top:6px;color:var(--muted)}
+.trial-progress{display:none}
+@media(max-height:690px){.trial-summary{position:static}}
+@media(max-width:800px){
+ .scenario-grid{display:flex;flex-direction:column;gap:12px}
+ .trial-summary,.trial-list{width:100%;position:static}
+ .trial-list,.projection,.path-card{padding:15px}
+ .project-scroll{max-height:220px}
+ .project-scroll td,.project-scroll th{font-size:12px;padding:8px 4px}
+ .league-controls label{flex:1 1 120px}
+ .league-controls select{min-width:0;font-size:14px;max-width:100%}
+ .league-controls button{margin-left:0;min-height:41px}
+ .trial-progress{display:flex;position:sticky;top:0;font-size:12px;background:#e3f1e6;border-radius:8px;padding:10px;gap:6px;z-index:2}
+ .trial-progress b{white-space:nowrap}
+ .trial-progress button{font-size:12px}
+ .league-table td,.league-table th{min-width:100px;font-size:12px;padding:9px 6px}
+ .league-table th:first-child{min-width:117px;max-width:120px;padding-left:8px}
+ .sheet-key span:last-child{margin-left:0;width:100%}
+ .league-caption{font-size:12px}
+ .league .between{flex-wrap:wrap}
+ .section .league-tabs{width:100%;display:grid;grid-template-columns:repeat(3,1fr);grid-gap:2px}
+ .section .league-tabs button{padding:6px 3px;font-size:12px}
+}
