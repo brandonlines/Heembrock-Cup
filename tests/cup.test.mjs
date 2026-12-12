@@ -155,23 +155,22 @@ test('Friday lock, commissioner override, and no changes to sealed cards',async(
  await admin('settings',{version:(await admin('manage')).settings.version,cutoff:DEADLINE,reason:'Restore deadline',closed:false});
 });
 
-test('the static frontend submits via the Supabase RPC and retrieves the same locked receipt',async()=>{
- await simulate(between);
- const id=await create();
  const script=read('docs/app.js'), html=read('docs/index.html');
  const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
  assert.deepEqual(scripts,['config.js','season.js','history.js','app.js']);
- async function open(invite){
-  const nodes={},saved={};
+async function open(invite="",saved={}){
+  const nodes={};
   function node(name){
-   return nodes[name]??={innerHTML:'',addEventListener(){},focus(){},scrollIntoView(){},
+   return nodes[name]??={innerHTML:'',classList:{toggle(){}},insertAdjacentHTML(_,s){this.innerHTML=s+this.innerHTML},addEventListener(){},focus(){},scrollIntoView(){},
     getBoundingClientRect:()=>({top:0}),querySelectorAll:()=>[node('a'),node('b')],
     querySelector:()=>null,showModal(){this.open=true},close(){this.open=false}};
   }
   const cx=vm.createContext({URLSearchParams,AbortSignal,TextEncoder,crypto,Intl,
-   location:{hash:'#invite='+invite},document:{querySelector:node,addEventListener(){}},
+   location:{hash:invite?'#invite='+invite:'',origin:'https://host.test',pathname:'/pool/'},
+   history:{replaceState(a,b,url){cx.location.hash='#'+url.split('#').at(-1)}},
+   FormData:class {constructor(form){return Object.entries(form.values||{})}},document:{querySelector:node,addEventListener(){}},
    window:{addEventListener(){},scrollBy(){},scrollTo(){}},setInterval(){},setTimeout(){},clearTimeout(){},
-   localStorage:{getItem:k=>saved[k]||null,setItem:(k,v)=>saved[k]=v},
+   localStorage:{getItem:k=>saved[k]||null,setItem:(k,v)=>saved[k]=v,removeItem:k=>delete saved[k]},
    fetch:async(url,init)=>{
     assert.equal(url,'https://test.supabase.co/rest/v1/rpc/heembrock');
     assert.equal(init.headers.apikey,'sb_publishable_test');
@@ -184,6 +183,9 @@ test('the static frontend submits via the Supabase RPC and retrieves the same lo
   run(season);run(read('docs/history.js'));await run(script);
   assert.ok(run('connected'));return run;
  }
+test('the static frontend submits via the Supabase RPC and retrieves the same locked receipt',async()=>{
+ await simulate(between);
+ const id=await create();
  const client=await open(id);
  assert.equal(client('available().length'),46);
  client('pick(1,0);pick(2,0)');assert.equal(client('count()'),0);
@@ -204,4 +206,165 @@ test('commissioner key recovery invalidates only the old key',async()=>{
  await db.exec('set role anon');
  assert.ok((await rpc('manage',{key:previous})).error);
  assert.ok((await admin('manage')).entries.length);
+});
+
+const access=async(enabled=true,verify=false)=>admin('access',{enabled,verify,version:(await admin('manage')).settings.version});
+const exclude=async(id,excluded)=>admin('exclude',{id,excluded,version:(await admin('manage')).settings.version});
+const player=(name='Alpha',email='home@example.test',visible=false)=>({name,email,visible});
+test('shared registration, family entries, duplicate protection, rotation and privacy',async()=>{
+ await simulate(first);
+ const before=await admin('manage');
+ assert.equal(before.access.enabled,false);
+ assert.ok((await rpc('access',{key:'bad',enabled:true,verify:false,version:before.settings.version})).error);
+ assert.ok((await rpc('join',{code:'',profile:player()})).error);
+ const {code}=await access();
+ assert.match(code,/^[0-9A-F]{16}$/);
+ assert.deepEqual((await rpc('public')).access,{enabled:true,verify:false});
+ for(const data of [await rpc('public'),await admin('manage')]){
+  for(const secret of [code,'registration_salt','code_hash','registration_hash','admin_hash','key_hash'])
+   assert.ok(!JSON.stringify(data).includes(secret));
+ }
+ for(const bad of [null,'',key,'12345','0000-0000-0000-0000']){
+  assert.ok((await rpc('checkCode',{code:bad})).error);
+  assert.ok((await rpc('join',{code:bad,profile:player()})).error);
+ }
+ for(const p of [null,{},player(' '),player('Alpha',''),player('Alpha','bad'),player('Alpha','a@example.com','true')])
+  assert.ok((await rpc('join',{code,profile:p})).error);
+ const pretty=code.toLowerCase().match(/.{4}/g).join('-');
+ const a=await rpc('join',{code:pretty,profile:player(),key});
+ assert.ok(a.invite,a.error);
+ assert.equal(a.profile.visible,false);
+ assert.ok((await rpc('manage',{key:a.invite})).error);
+ assert.ok((await rpc('me',{key:code})).error);
+ assert.ok((await rpc('join',{code,profile:player(' ALPHA ',' HOME@Example.test')})).error);
+ const b=await rpc('join',{code,profile:player('Beta')});
+ assert.ok(b.invite,b.error);
+ assert.notEqual(a.invite,b.invite);
+ assert.equal((await admin('manage')).invites.length,before.invites.length+2);
+ assert.ok((await rpc('profile',{key:b.invite,profile:player()})).error);
+ const receipt=(await rpc('submit',{key:a.invite,picks:picksAt(first),tie:51})).entry;
+ assert.ok(receipt);
+ assert.equal((await rpc('me',{key:b.invite})).entry,null);
+ assert.ok((await rpc('submit',{key:a.invite,picks:picksAt(first,1),tie:42})).error);
+ await rpc('delete',{key:a.invite});
+ assert.ok((await rpc('join',{code,profile:player()})).error);
+ assert.ok(!JSON.stringify(await rpc('public')).includes('home@example.test'));
+ const next=await access();
+ assert.notEqual(next.code,code);
+ assert.ok((await rpc('join',{code,profile:player('Delta')})).error);
+ await simulate(DEADLINE);
+ assert.match((await rpc('join',{code:next.code,profile:player('Delta')})).error,/closed/);
+ await simulate(first);
+ await access(false);
+ assert.ok((await rpc('join',{code:next.code,profile:player('Delta')})).error);
+ assert.deepEqual((await rpc('me',{key:a.invite})).entry,receipt);
+ assert.equal((await rpc('me',{key:b.invite})).profile.name,'Beta');
+});
+test('excluding a card removes it from rankings and blocks submissions without changing receipts',async()=>{
+ const {code}=await access();
+ const a=await rpc('join',{code,profile:player('Gamma','test@example.test',true)});
+ const id=(await admin('manage')).invites.find(c=>c.label===a.label).id;
+ assert.ok((await rpc('exclude',{key:a.invite,id,excluded:true})).error);
+ await exclude(id,true);
+ assert.match((await rpc('submit',{key:a.invite,picks:picksAt(first),tie:44})).error,/excluded/);
+ await exclude(id,false);
+ const receipt=(await rpc('submit',{key:a.invite,picks:picksAt(first),tie:44})).entry;
+ const field=(await rpc('public',{key:a.invite})).mine.field;
+ assert.ok((await rpc('public')).board.some(x=>x.name==='Gamma'));
+ await exclude(id,true);
+ const board=await rpc('public',{key:a.invite});
+ assert.equal(board.mine,null);
+ assert.ok(!board.board.some(x=>x.name==='Gamma'));
+ assert.deepEqual((await rpc('me',{key:a.invite})).entry,receipt);
+ await exclude(id,false);
+ assert.equal((await rpc('public',{key:a.invite})).mine.field,field);
+ assert.deepEqual((await rpc('me',{key:a.invite})).entry,receipt);
+});
+test('optional verified registration checks the Supabase identity, email and confirmation',async()=>{
+ await db.exec(`reset role; create schema auth;
+ create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+ create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
+ insert into auth.users values('01010101-1111-4000-8000-111111111111','example@example.test',null);
+ set role anon;`);
+ const {code}=await access(true,true);
+ const data={code,profile:player('V','example@example.test'),verified:true};
+ assert.equal((await rpc('checkCode',{code})).verify,true);
+ assert.match((await rpc('join',data)).error,/Verify/);
+ await db.exec("set role authenticated; select set_config('test.uid','01010101-1111-4000-8000-111111111111',false);");
+ assert.match((await rpc('join',data)).error,/Verify/);
+ await db.exec("reset role; update auth.users set email_confirmed_at=now(); set role authenticated;");
+ assert.match((await rpc('join',{...data,profile:player('V','different@example.test')})).error,/Verify/);
+ const r=await rpc('join',data);
+ assert.ok(r.invite,r.error);
+ await db.exec("reset role; select set_config('test.uid','',false); set role anon;");
+ const verified=async()=>(await admin('manage')).invites.find(c=>c.label===r.label).verified;
+ assert.equal(await verified(),true);
+ await rpc('profile',{key:r.invite,profile:player('V','different@example.test')});
+ assert.equal(await verified(),false);
+ await access(false);
+});
+
+test('a commissioner can join, preserve a draft, switch roles, share safely and submit once',async()=>{
+ await simulate(first);
+ const saved={},client=await open('',saved);
+ client('pick(2,1);card.tie=49;persist()');
+ const login=()=>client('submitForm({id:"login",values:{secret:"'+key+'"}})');
+ await login();
+ assert.equal(client('section'),'admin');
+ assert.match(client('main.innerHTML'),/Create shared code/);
+ await client('submitForm({id:"access"})');
+ const code=client('document.querySelector("#playNow").poolCode');
+ assert.match(code,/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/);
+ assert.ok(client('modal.innerHTML').includes('https://host.test/pool/'));
+ assert.ok(!client('modal.innerHTML').includes(key));
+ await client('click({dataset:{action:"playNow"},poolCode:"'+code+'"})');
+ assert.match(client('modal.innerHTML'),/Create my card/);
+ assert.ok(!client('modal.innerHTML').includes('name="visible" checked'));
+ const register={id:'join',values:{name:'Coach',email:'coach@example.test',code}};
+ await client('submitForm('+JSON.stringify(register)+')');
+ const token=client('key');
+ assert.notEqual(key,token);
+ assert.equal(client('location.hash'),'#invite='+token);
+ assert.equal(client('card.profile.visible'),false);
+ assert.equal(client('card.tie'),49);
+ assert.equal(client('card.picks[2]'),'Tulsa');
+ assert.match(client('modal.innerHTML'),/Save your private link/);
+ assert.match(client('main.innerHTML'),/Manage pool/);
+ assert.equal((await open('',saved))('count()'),0);
+ const again=await open(token,saved);
+ assert.equal(again('card.picks[2]'),'Tulsa');
+ assert.ok(!again('adminKey'));
+ await client('adminLogin()');
+ assert.match(client('main.innerHTML'),/My picks/);
+ assert.match(client('main.innerHTML'),/Coach/);
+ await client('submitForm({id:"access"})');
+ const group=client('modal.innerHTML');
+ assert.ok(!group.includes('#invite=')&&!group.includes(token)&&!group.includes(key));
+ await client('click({dataset:{action:"myPicks"}})');
+ assert.equal(client('key'),token);
+ assert.equal(client('card.picks[2]'),'Tulsa');
+ await client('for(const g of available()) if(!card.picks[g.id]) pick(g.id,0); seal()');
+ const receipt=client('sealed.receipt');
+ assert.ok(receipt);
+ await client('adminLogin()');
+ assert.ok(client('adminData.entries.some(x=>x.receipt===sealed.receipt)'));
+ client('logout()');
+ assert.ok(client('locked()&&!adminKey&&!adminData'));
+ assert.equal(client('sealed.receipt'),receipt);
+ assert.equal((await rpc('me',{key:token})).entry.receipt,receipt);
+ assert.ok((await rpc('submit',{key:token,tie:1,picks:picksAt(first)})).error);
+ assert.ok((await rpc('submit',{key,tie:1,picks:picksAt(first)})).error);
+ for(const privateValue of [key,token,code,'coach@example.test'])assert.ok(!JSON.stringify(saved).includes(privateValue));
+});
+test('reapplying the setup keeps the active code, commissioner, private links and sealed entries',async()=>{
+ const {code}=await access();
+ const a=await rpc('join',{code,profile:player('Retained')});
+ const r=await rpc('submit',{key:a.invite,picks:picksAt(first),tie:51});
+ const before=await admin('manage');
+ await db.exec('reset role');
+ assert.match(await runSQL('supabase/setup.sql'),/key is unchanged/);
+ await db.exec('set role anon');
+ assert.deepEqual(await admin('manage'),before);
+ assert.deepEqual((await rpc('me',{key:a.invite})).entry,r.entry);
+ assert.ok((await rpc('join',{code,profile:player('New player')})).invite);
 });

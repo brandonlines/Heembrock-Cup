@@ -183,3 +183,18 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--green)}
 .bonus-note{display:flex;gap:7px;align-items:center;margin-top:12px;color:#6e5315;font-size:13px;font-weight:550}
 .bonus-note svg{color:#9a6b12}
 @media(max-width:620px){.bonus-note{font-size:12px}.team.past{min-height:73px}}
+
+/* Shared registration and separate commissioner controls */
+.profile.join-cta{background:var(--pine);border-color:var(--pine);color:white}
+.profile.join-cta:hover{background:var(--green)}
+.admin-strip,.roster-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.admin-strip{background:#fff4d5;color:var(--pine);padding:12px 18px;border-radius:11px;margin-top:18px;font-size:14px;font-weight:650}
+.admin-strip span{display:inline-flex;align-items:center;gap:7px;min-width:0}
+.admin-strip .flex,.roster-row .flex{gap:18px}
+.roster-row{border-top:1px solid var(--line);padding:15px 0;margin-top:6px}
+.roster-row>div{min-width:0}
+.code-display{border:1px dashed #c4a03c;background:#fff6da;font:700 clamp(16px,4.5vw,25px)/1.5 ui-monospace,monospace;text-align:center;color:var(--pine);padding:14px 4px;border-radius:10px}
+#secretLink{font-size:14px;line-height:1.5}
+#join input[name=code]{font-family:ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase}
+.line input[type=checkbox]{flex:none}
+@media(max-width:620px){.admin-strip{font-size:13px;padding:12px}.admin-strip .flex{width:100%;justify-content:space-between}.roster-row{gap:8px}}
