@@ -157,7 +157,7 @@ test('Friday lock, commissioner override, and no changes to sealed cards',async(
 
  const script=read('docs/app.js'), html=read('docs/index.html');
  const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','app.js']);
+ assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','cup.js','app.js']);
   assert.equal(read('index.html').replaceAll('"docs/','"'),html);
 async function open(invite="",saved={},mail=null){
   const nodes={};
@@ -185,7 +185,7 @@ async function open(invite="",saved={},mail=null){
     const {payload}=JSON.parse(init.body);
     if(init.headers.Authorization){
       assert.equal(init.headers.Authorization,'Bearer simulated-token');
-      assert.equal(payload.action,'join');
+      assert.ok(['join','verifyContact'].includes(payload.action));
       await db.exec("set role authenticated; select set_config('test.uid','01010101-1111-4000-8000-111111111111',false);");
     }
     let result;
@@ -195,7 +195,7 @@ async function open(invite="",saved={},mail=null){
    }});
   const run=s=>vm.runInContext(s,cx);
   run('const SUPABASE_URL="https://test.supabase.co",SUPABASE_PUBLISHABLE_KEY="sb_publishable_test";');
-  run(season);run(read('docs/history.js'));await run(script);
+  run(season);run(read('docs/history.js'));run(read('docs/cup.js'));await run(script);
   assert.ok(run('connected'));return run;
  }
 test('the static frontend submits via the Supabase RPC and retrieves the same locked receipt',async()=>{
@@ -461,4 +461,85 @@ test('delivery failures explain team-only sending, provider setup and rate limit
   mail.send=()=>({status,code,message:'untrusted content'});
   await assert.rejects(client('emailAuth("otp",{})'),e=>message.test(e.message)&&!e.message.includes('untrusted content'));
  }
+});
+
+test('two devices sync and choose between edits without exposing or unlocking a draft',async()=>{
+ await simulate(first);
+ const token=await create(), laptop=await open(token), phone=await open(token);
+ await laptop('pick(2,1); submitForm({id:"tiebreak",values:{points:"54"}})');
+ await laptop('saveChanges()');
+ assert.equal(laptop('card.revision'),1);
+ assert.match(laptop('syncMessage()'),/Synced/);
+ const fresh=await open(token);
+ assert.equal(fresh('card.picks[2]'),'Tulsa');
+ assert.equal(fresh('card.tie'),54);
+ await phone('pick(3,0);saveChanges()');
+ assert.equal(phone('!!conflict'),true);
+ assert.match(phone('compareDrafts();modal.innerHTML'),/Tulsa/);
+ await phone('resolveDraft(false)');
+ assert.equal(phone('card.picks[2]'),'Tulsa');
+ await phone('pick(3,1);saveChanges()');
+ await laptop('pick(4,1);saveChanges()');
+ assert.equal(laptop('!!conflict'),true);
+ await laptop('resolveDraft(true)');
+ assert.equal(laptop('card.revision'),3);
+ await phone('refreshPrivate()');
+ assert.equal(phone('card.picks[4]'),'South Alabama');
+ assert.equal(phone('card.picks[3]'),undefined);
+ assert.equal((await rpc('me',{key:await create()})).draft,null);
+ assert.doesNotMatch(JSON.stringify(await rpc('public')),/"draft":|"revision":/);
+ assert.doesNotMatch(JSON.stringify(await admin('manage')),/"draft":/);
+ const stale=await rpc('submit',{key:token,picks:picksAt(first),tie:45,revision:1});
+ assert.match(stale.error,/another device/);
+ await laptop('for(const g of available()) if(!card.picks[g.id]) pick(g.id,0);seal()');
+ assert.ok(laptop('sealed.receipt'));
+ const after=await rpc('draft',{key:token,picks:{},tie:11,revision:3});
+ assert.equal(after.draft,null);
+ assert.equal(after.entry.receipt,laptop('sealed.receipt'));
+ await phone('refreshPrivate()');
+ assert.equal(phone('sealed.receipt'),after.entry.receipt);
+});
+test('draft validation, lost replies, early kickoffs and link rotation',async()=>{
+ await simulate(first);
+ const id=await create(), owner=(await rpc('me',{key:id})).label;
+ for(const picks of [{48:'Georgia'},{1:'Prairie View A&M'},{2:'Other'},{99:'Fake'},{7:null}]){
+  assert.ok((await rpc('draft',{key:id,revision:0,picks,tie:null})).error);
+ }
+ const saved={}, tab=await open(id,saved);
+ await tab('pick(3,1);const liveFetch=fetch;fetch=async(...a)=>{await liveFetch(...a);throw Error("offline")};saveChanges()');
+ assert.match(tab('syncMessage()'),/Unsynced/);
+ const again=await open(id,saved);
+ assert.equal(again('card.pending'),false);
+ assert.equal(again('card.picks[3]'),'Buffalo');
+ const row=(await admin('manage')).invites.find(r=>r.label===owner);
+ const next=(await admin('rotate',{id:row.id})).invite;
+ assert.ok((await rpc('me',{key:id})).error);
+ assert.equal((await rpc('me',{key:next})).draft.picks[3],'Buffalo');
+ await simulate(between);
+ assert.ok((await rpc('draft',{key:next,revision:1,picks:{2:'Tulsa'}})).error);
+ await exclude(row.id,true);
+ assert.ok((await rpc('draft',{key:next,revision:1,picks:{}})).error);
+ assert.equal((await rpc('me',{key:next})).draft,null);
+ await exclude(row.id,false);
+ await simulate(DEADLINE);
+ assert.ok((await rpc('draft',{key:next,revision:1,picks:{}})).error);
+ await simulate(first);
+});
+test('all-time stats use confirmed IDs, preserve ties and exclude provisional results by default',async()=>{
+ const client=await open();
+ assert.equal(client('careerRows(ARCHIVE).length'),21);
+ assert.equal(client('careerRows(ARCHIVE,true).length'),41);
+ const rows=[['A.',11,'419288'],['A.',10],['C.',11,'889']];
+ assert.ok(!(await admin('archive',{year:2019,rows,final:true})).error);
+ assert.ok(!(await admin('archive',{year:2020,rows:[['A.',15,'419288'],['A.',5]],final:true})).error);
+ assert.ok((await admin('archive',{year:2021,rows:[rows[0],rows[0]],final:true})).error);
+ const seasons=(await rpc('public')).archive;
+ assert.equal(seasons[2019].rows[0][2],seasons[2020].rows[0][2]);
+ assert.doesNotMatch(JSON.stringify(seasons),/"419288"/);
+ const combined=client('careerRows('+JSON.stringify({2019:seasons[2019],2020:seasons[2020]})+')');
+ assert.equal(combined.length,4);
+ assert.equal(combined[0].points,26);assert.equal(combined[0].titles,2);
+ assert.equal(combined[0].average,'13.0');
+ assert.equal(combined[1].titles,1);
+ assert.match(client('activeYear="Career";historyPage();main.innerHTML'),/All-time rankings/);
 });

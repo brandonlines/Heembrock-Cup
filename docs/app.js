@@ -149,7 +149,7 @@ const blank=()=>({name:'',email:'',visible:false});
 function load(){
  let d={};
  try{d=JSON.parse(localStorage.getItem(storageKey())||'{}')||{}}catch{storageOK=false}
- return {profile:{...blank(),...d.profile},picks:d.picks||{},tie:hasTie(d.tie)?d.tie:null,local:d.local||null};
+ return {profile:{...blank(),...d.profile},picks:d.picks||{},tie:hasTie(d.tie)?d.tie:null,local:d.local||null,revision:Number.isInteger(d.revision)?d.revision:null,pending:d.pending===true};
 }
 let card=load(),sealed=null,busy=false;
 const locked=()=>!!sealed||(!API&&!!card.local);
@@ -196,7 +196,7 @@ async function api(action,data={},token){
  if(invalidConfig||!API)throw Error('Check the Supabase project URL and publishable key.');
  const res=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',
   headers:{'Content-Type':'application/json',apikey:SUPABASE_PUBLISHABLE_KEY,...(token?{Authorization:'Bearer '+token}:{})},
-  body:JSON.stringify({payload:{...data,season:SEASON,action}}),signal:AbortSignal.timeout(18000)});
+  keepalive:action==='draft',body:JSON.stringify({payload:{...data,season:SEASON,action}}),signal:AbortSignal.timeout(18000)});
  const r=await res.json();
  if(!res.ok||!r||r.error)throw Error(r?.error||'The pool is unavailable. Ask the commissioner to verify setup.');
  if(action==='public')offset=r.time-Date.now();
@@ -204,7 +204,9 @@ async function api(action,data={},token){
 }
 function receive(r){
  myLabel=r.label||'';excluded=!!r.excluded;
- if(r.entry){sealed=r.entry;card={profile:blank(),picks:sealed.picks,tie:sealed.tie}}
+ contactVerified=!!r.verified;reminders=!!r.reminders;mailState=r.mail||{};
+ if(r.entry){sealed=r.entry;card={profile:blank(),picks:sealed.picks,tie:sealed.tie};conflict=null;clearTimeout(saveTimer)}
+ else loadDraft(r);
  if('profile' in r)card.profile=r.profile||blank();
  persist();
 }
@@ -213,7 +215,7 @@ async function sync(){
  if(!API)return;
  try{
   publicData=await api('public',{key});offset=publicData.time-Date.now();connected=true;offlineError=false;
-  if(key)receive(await api('me',{key}));
+  if(key){if(saving)await saving;receive(await api('me',{key}))}
  }catch(e){connected=false;offlineError=true;toast(e.message)}
  render();
 }
@@ -258,8 +260,8 @@ function progress(){
  <div class="sep"></div>
  ${[['ball','Bowl games',b+' / '+bowl,'bowls'],['cup','CFP games',(n-b)+' / '+(total-bowl),'playoff'],['target','Tiebreaker',hasTie(card.tie)?card.tie+' pts':'Add total','tie'],['user','Profile',card.profile.name?'Edit':API&&!key?'Join pool':'Optional','profile']].map(([sym,name,state,act])=>`<button class="task" data-action="${act}"><span class="line">${icon(sym,18)}${name}</span><b class="row">${state}${['Add total','Optional'].includes(state)?icon('right',15):''}</b></button>`).join('')}
  <button class="solid cta wide" data-action="review">${action} ${icon('right',19)}</button>
- <div class="note">${icon(locked()?'lock':'cloud',16)}${sealed?'Sealed by the commissioner’s server':!storageOK?'Storage unavailable. Keep this tab open.':locked()?'Saved on this device only':'Draft autosaves on this device'}</div>`;
- $('#mobile').innerHTML=`<div style="flex:1"><b>${n} / ${total}</b> <span class="muted">${locked()?title:'picked'}</span>${bar}</div><button class="solid" data-action="review">${action}${icon('right',16)}</button>`;
+ <div class="note">${icon(locked()?'lock':'cloud',16)}${sealed?'Sealed by the commissioner’s server':API&&key?'<span id="draftState" role="status">'+syncMessage()+'</span>':!storageOK?'Storage unavailable. Keep this tab open.':locked()?'Saved on this device only':'Draft autosaves on this device'}</div>`;
+ $('#mobile').innerHTML=`<div style="flex:1"><b>${n} / ${total}</b> <span class="muted">${locked()?title:'picked'}</span>${bar}<span id="smallState">${syncMessage()}</span></div><button class="solid" data-action="review">${action}${icon('right',16)}</button>`;
 }
 function matchup(g){
  const resolved=resolvedPicks(),options=sides(g,resolved),blocked=options.includes(null),need=g.sides.find(x=>typeof x==='number'&&!resolved[x]);
@@ -279,7 +281,7 @@ function matchup(g){
  <div class="gmeta">${timeText(g.time)} ET<i></i>${esc(g.tv||'TV TBD')}<i></i>${esc(g.city)}</div></div><div class="match">${opts.join('<span class="vs">VS</span>')}</div>
  ${explanation?`<div class="bonus-note">${icon('target',15)}<span>${explanation}</span></div>`:''}
  ${blocked&&eligible?`<button class="minor"  data-jump="${need}">Pick game ${need} first ${icon('right',15)}</button>`:''}
- ${publicData.winners[g.id]?`<div class="muted space">${publicData.winners[g.id]==='VOID'?'Game voided':'Winner · '+esc(publicData.winners[g.id])}${sealed?' · '+earned+' pt'+(earned===1?'':'s'):''}</div>`:''}</article>`;
+ ${publicData.winners[g.id]?`<div class="muted space">${publicData.winners[g.id]==='VOID'?'Game voided':(publicData.details?.[g.id]?'Final · ':'Winner · ')+scoreLine(g)}${sealed?' · '+earned+' pt'+(earned===1?'':'s'):''}</div>`:''}</article>`;
 }
 function refreshList(){
  const list=games.filter(g=>filter==='all'||(filter==='playoff'&&g.round)||(filter==='left'&&openGame(g,submittedAt())&&!card.picks[g.id]));
@@ -300,7 +302,7 @@ function pick(id,j){
  if(!canPick())return;
  const g=games[id-1],opts=sides(g,resolvedPicks()),t=opts[j];if(!openGame(g,now())||!t||opts.includes(null))return;
  const previous=count(),wasPicked=!!card.picks[id],removed=card.picks[id]===t,el=$('#g'+id),top=el.getBoundingClientRect().top;
- card.picks=eligibleDraft({...card.picks,[id]:removed?null:t},now(),publicData.winners);persist();refreshList();
+ card.picks=eligibleDraft({...card.picks,[id]:removed?null:t},now(),publicData.winners);changedDraft();refreshList();
  const reset=previous+(removed?-1:wasPicked?0:1)-count();
  if(reset>0&&g.round&&!removed)toast('Playoff path changed. Check your remaining picks.');
  if(removed&&reset>0)toast('Dependent playoff picks cleared.');
@@ -318,7 +320,7 @@ function privateLink(){
 function rememberLink(){
  show('Save your private link',`<div class="callout"><b>${esc(card.profile.name||myLabel)}</b><p>${esc(myLabel)} · ${sealed?'Submitted':'Draft'}</p></div>
  <p class="space">Bookmark this page or save the link below. Anyone with it can access your card. Keep it private and use the main pool link for other players.</p>
- ${privateLink()}<p class="space">Draft picks stay in this browser. Your submitted card and receipt are available on any device with this link.</p>
+ ${privateLink()}<p class="space">${publicData.syncDrafts?'Wait for Synced before switching devices. Open this link to continue your draft or view a locked receipt.':'Draft picks stay in this browser. Your submitted card and receipt are available on any device with this link.'} ${mailNotice('link')}</p>
  <button class="solid wide space" data-action="${complete()||sealed?'review':'close'}">${sealed?'View receipt':complete()?'Review picks':'Go to my picks'} ${icon('right',16)}</button>`);
 }
 function joinForm(code=''){
@@ -334,6 +336,7 @@ function joinForm(code=''){
  <label class="field">Email<input name="email" type="email" maxlength="160" autocomplete="email" placeholder="you@example.com" required></label>
  <label class="line space"><input type="checkbox" name="visible">Show my display name and score in public standings</label>
  <p class="space">Your name and email are visible to the commissioner. You can edit or delete your profile later.${verify?' Supabase will email you a verification code.':''}</p>
+ ${verify&&publicData.mailEnabled?'<p class="space">We’ll email a private link when you join and a copy of your picks when you submit. Anyone with this inbox can open your card.</p>'+mailOption(false):''}
  <button class="solid wide space">${verify?'Send verification code':'Create my card'} ${icon('right',16)}</button></form>
  <button class="quiet wide" data-action="link">Already joined? Open my private card</button>`);
 }
@@ -398,9 +401,9 @@ async function requestEmailCode(details){
  await emailAuth('otp',{email,create_user:true});
  show('Check your email',`<p>Enter the one-time code sent to <b>${esc(email)}</b>. Use the newest message and check your spam folder if needed.</p>
  <form id="verify"><label class="field">Verification code<input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required></label>
- <button class="solid wide space">${testing?'Verify test code':'Verify and create my card'}</button></form>
+ <button class="solid wide space">${testing?'Verify test code':details.contact?'Verify my email':'Verify and create my card'}</button></form>
  <p class="space">If you need a new code, wait at least a minute before requesting another.</p>
- <div class="flex"><button class="quiet" data-action="resendEmail">Resend code</button><button class="quiet" data-action="${testing?'emailSetup':'join'}">Start over</button></div>`);
+ <div class="flex"><button class="quiet" data-action="resendEmail">Resend code</button><button class="quiet" data-action="${testing?'emailSetup':details.contact?'profile':'join'}">Start over</button></div>`);
  $('#verify').registration=details;
 }
 async function verifyEmailCode(details,token){
@@ -410,7 +413,11 @@ async function verifyEmailCode(details,token){
  const session=await emailAuth('verify',{email,token:token.trim(),type:'email'});
  if(!session?.access_token||session.user?.email?.toLowerCase()!==email||!session.user.email_confirmed_at)
   throw Error('The email address could not be verified. Start over and check the address.');
- // Never persist Auth tokens. Only a real registration uses the access token.
+ // Never persist Auth tokens. Only registration or a contact verification uses the access token.
+ if(details.contact){
+  if(!key||email!==card.profile.email.toLowerCase())throw Error('Reopen your saved profile and confirm the address.');
+  receive(await api('verifyContact',{key},session.access_token));render();profileForm();toast('Email verified');return;
+ }
  if(!testing)return finishJoin(details,session.access_token);
  show('Email test passed',`<p>Supabase verified <b>${esc(email)}</b>. No Cup entry or registration setting changed.</p>
  <p class="space">If this was a new address, run the test again in a minute with the same inbox to check the returning-player template.</p>
@@ -420,7 +427,7 @@ async function verifyEmailCode(details,token){
 }
 async function register(f){
  if(key)throw Error('You already have a card open.');
- const details={code:f.code.trim(),profile:{name:f.name.trim(),email:f.email.trim().toLowerCase(),visible:!!f.visible}};
+ const details={code:f.code.trim(),reminders:!!f.reminders,profile:{name:f.name.trim(),email:f.email.trim().toLowerCase(),visible:!!f.visible}};
  if(!details.profile.name||!details.code)throw Error('Enter the shared code and a display name.');
  if(!publicData.access?.verify)return finishJoin(details);
  const check=await api('checkCode',{code:details.code});
@@ -431,17 +438,18 @@ async function finishJoin(details,token){
  const r=await api('join',details,token);
  if(!r.invite)throw Error('The pool could not create a card. Contact the commissioner.');
  await openCard(r.invite,r,true);
+ if(card.pending)await saveChanges();
  rememberLink();
 }
 async function openCard(next,r,newCard=false){
  const carry=!key?card:null,oldKey=storageKey();
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(next));
  storageID=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
- key=next;
+ resetCloud();key=next;connected=true;
  history.replaceState(null,'',poolURL()+'#invite='+key);
  card=load();sealed=null;
- if(carry&&!r.entry&&!count()&&!hasTie(card.tie)){
-  card.picks={...carry.picks};card.tie=carry.tie;
+ if(carry&&!r.entry&&!r.revision&&!count()&&!hasTie(card.tie)){
+  card.picks={...carry.picks};card.tie=carry.tie;card.pending=hasChanges();
   receive(r);
   if(storageOK)try{localStorage.removeItem(oldKey)}catch{}
  }else receive(r);
@@ -456,7 +464,10 @@ function profileForm(){
  <label class="field">Email (optional)<input name="email" type="email" maxlength="160" autocomplete="email" placeholder="For pool updates" value="${esc(card.profile.email)}"></label>
  <label class="line space"><input type="checkbox" name="visible" ${card.profile.visible?'checked':''}>Show my display name and score in public standings</label>
  <p class="space">Leave this off to keep your entry private. You can change this later. Historical tables use initials only.</p>
+ ${API&&key&&publicData.mailEnabled&&contactVerified&&!sealed?mailOption(reminders):''}
+ ${API&&key&&publicData.mailEnabled?'<p class="space">'+(contactVerified?'Verified email. Changing the address revokes emailed links. Save your new link if prompted, then verify the new address.':'Save and verify your email to receive a private link and a copy of your submitted picks. Anyone with access to this inbox can open the card.')+'</p>':''}
  <button class="solid wide space" ${excluded?'disabled':''}>Save profile</button></form>
+ ${API&&key&&card.profile.email&&!excluded&&publicData.mailEnabled&&!contactVerified?'<button class="outline wide space" data-action="verifyContact">Verify saved email</button>':''}
  ${API&&key?`<div class="callout space"><b>${esc(myLabel||'My card')}</b><p>Keep a copy of your link to reopen this card.</p>
  <button class="minor" data-action="remember">Save my private link ${icon('right',15)}</button></div>
  <button class="quiet wide" data-action="switch">Switch player</button>`:''}
@@ -473,8 +484,9 @@ function linkForm(){
  <button class="solid wide space">Open my card</button></form>`);
 }
 function review(){
+ if(conflict&&!sealed)return compareDrafts();
  normalize();const left=missing(),done=locked(),preview=!API;
- let top=sealed?`<div class="callout"><b>Entry submitted</b><p>${stampText(sealed.stamp)}<br>Receipt ${esc(sealed.receipt)}</p></div>`:done?'<div class="callout warn"><b>Practice card only</b><p>This card is saved on this device. No entry was sent to the pool.</p></div>':`<p>${count()} of ${available().length} picks made. ${left.length?'Select an unfinished game to go to it.':'Check your picks below.'}</p>`;
+ let top=sealed?`<div class="callout"><b>Entry submitted</b><p>${stampText(sealed.stamp)}<br>Receipt ${esc(sealed.receipt)}</p><p>${mailNotice('receipt')}</p></div>`:done?'<div class="callout warn"><b>Practice card only</b><p>This card is saved on this device. No entry was sent to the pool.</p></div>':`<p>${count()} of ${available().length} picks made. ${left.length?'Select an unfinished game to go to it.':'Check your picks below.'}</p>`;
  const primary=left.length?'next':!hasTie(card.tie)?'tie':API&&!key?'join':'confirm';
  const labels={profile:'Set up profile',next:'Next unpicked game',tie:'Add tiebreaker',join:'Join pool',confirm:preview?'Save practice card':'Continue to submit'};
  show(sealed?'Entry receipt':done?'My practice card':'Review picks',`${top}
@@ -499,12 +511,15 @@ async function seal(){
  if(!complete()||locked()||closed())return review();
  if(API){
   if(!connected||!key||excluded)throw Error('Open your active private card and review again.');
+  if(!await flushDraft())return;
+  if(locked()||!complete()||closed())return review();
   let r;
-  try{r=await api('submit',{key,picks:card.picks,tie:card.tie})}
+  try{r=await api('submit',{key,picks:card.picks,tie:card.tie,revision:card.revision??0})}
   catch(e){
    try{
     const current=await api('me',{key});
     if(current.entry){receive(current);render();review();return}
+    if(current.revision!==card.revision&&current.draft){conflict=current;compareDrafts();return}
    }catch{}
    throw e;
   }
@@ -533,30 +548,31 @@ function table(data,showGap=false){
 function boardPage(){
  const {board,winners,total}=publicData,n=Object.values(winners).filter(t=>t!=='VOID').length;
  main.innerHTML=`<section class="section"><div class="between"><h1>Standings</h1>${API?'<button class="outline" data-action="retry">Refresh</button>':''}</div>
- <p>2026–27 season &nbsp; / &nbsp; ${n} games scored</p><p class="muted space">Only players who opt in are listed. Places include private entries.</p>
+ <p>2026–27 season &nbsp; / &nbsp; ${n} games scored</p>
+ ${API?'<p class="muted space" id="boardAge">Updates every minute · '+(publicData.autoScores?'ESPN finals and commissioner updates':'Commissioner results')+'</p>':''}<p class="muted space">Only players who opt in are listed. Places include private entries.</p>
  ${publicData.mine?`<div class="callout space"><b>Your place · ${publicData.mine.rank} of ${publicData.mine.field}</b><p>${publicData.mine.points} points${publicData.mine.gap===null?'':' · '+publicData.mine.gap+' away from the final total'} · ${card.profile.visible?'Listed publicly':'Private entry'}</p></div>`:''}
  <div class="panel">${!API||!board.length?`<div class="empty">${icon('cup',34)}<h3>${API?(offlineError?'Standings unavailable':'No public entries yet'):'No live standings in preview'}</h3><p>${API?'Players who opt in will appear here after submitting.':'See who led the field in past seasons.'}</p><button class="outline space" data-page="history">View Cup history</button></div>`:`<div class="between"><h2>${board.length} ${board.length===1?'entry':'entries'}</h2><span class="status">${n?'Scoring':'Awaiting results'}</span></div>${table(board,hasTie(total))}`}</div>
- ${Object.keys(winners).length?`<div class="panel"><h2>Game results</h2>${games.filter(g=>winners[g.id]).map(g=>`<div class="reviewRow"><span>${g.id}. ${esc(g.title)}</span><b>${esc(winners[g.id])}</b></div>`).join('')}</div>`:''}</section>`;
+ ${Object.keys(winners).length?`<div class="panel"><h2>Game results</h2>${games.filter(g=>winners[g.id]).map(g=>`<div class="reviewRow"><span>${g.id}. ${esc(g.title)}</span><b>${scoreLine(g)}</b></div>`).join('')}</div>`:''}</section>`;
 }
 function historyPage(){
  const all=archive(),season=all[activeYear],cfp=['Ohio State','Alabama','Clemson','Alabama','Clemson','LSU','Alabama','Georgia','Georgia','Michigan','Ohio State','Indiana'];
  let prev,place;
  const data=season?.rows.map(([name,points],i)=>{if(points!==prev)place=i+1;prev=points;return {name,points,rank:place}});
  main.innerHTML=`<section class="section"><h1>Cup history</h1><p>James Heembrock Cup standings by season</p>
- <div class="tabs">${[...Object.keys(all).reverse(),'CFP'].map(y=>`<button data-year="${y}" class="${String(activeYear)===y?'on':''}">${y==='CFP'?'CFP champions':y}</button>`).join('')}</div>
- ${data?`<div class="panel"><div class="between"><h2>${activeYear} Cup standings</h2><span class="${season.final?'status':'tag'}">${season.final?'Final':'Provisional'}</span></div><p class="space">${data.length} entries${season.final?'':(+activeYear===2024&&!publicData.archive?.[2024]?' · Update 5 excludes the national championship result.':' · Results are incomplete.')}</p>${table(data)}</div>`:`<div class="panel"><h2>College Football Playoff champions</h2><p class="space">National titles by football season</p>${cfp.map((name,i)=>`<div class="reviewRow"><span>${2014+i}</span><b>${name}</b></div>`).reverse().join('')}</div>`}</section>`;
+ <div class="tabs">${[...Object.keys(all).reverse(),'Career','CFP'].map(y=>`<button data-year="${y}" class="${String(activeYear)===y?'on':''}">${y==='CFP'?'CFP champions':y==='Career'?'All-time':y}</button>`).join('')}</div>
+ ${activeYear==='Career'?careerPanel(all):data?`<div class="panel"><div class="between"><h2>${activeYear} Cup standings</h2><span class="${season.final?'status':'tag'}">${season.final?'Final':'Provisional'}</span></div><p class="space">${data.length} entries${season.final?'':(+activeYear===2024&&!publicData.archive?.[2024]?' · Update 5 excludes the national championship result.':' · Results are incomplete.')}</p>${seasonStats(data)}${table(data)}</div>`:`<div class="panel"><h2>College Football Playoff champions</h2><p class="space">National titles by football season</p>${cfp.map((name,i)=>`<div class="reviewRow"><span>${2014+i}</span><b>${name}</b></div>`).reverse().join('')}</div>`}</section>`;
 }
 
 function rulesPage(){
  const rules=[
- ['How do I enter?',`Pick the winner of every game still open. The Celebration Bowl awards an automatic bonus. Tap a selected team again to clear it. Draft picks stay in this browser. Add a tiebreaker, then review your card. ${API?'Choose Join pool and use the shared code, or open your private card. Save your private link for later. Only an entry with a server receipt counts.':'Preview mode only saves a practice card on this device. A CSV download does not submit your entry.'}`],
+ ['How do I enter?',`Pick the winner of every game still open. The Celebration Bowl awards an automatic bonus. Tap a selected team again to clear it. ${publicData.syncDrafts?'Join before switching devices and wait for Synced.':'Draft picks stay in this browser.'} Add a tiebreaker, then review your card. ${API?'Choose Join pool and use the shared code, or open your private card. Save your private link for later. Only an entry with a server receipt counts.':'Preview mode only saves a practice card on this device. A CSV download does not submit your entry.'}`],
  ['When do picks lock?',`The final deadline is ${cutoffText()}. A game closes at its own kickoff, even if you saved a draft earlier. A submitted card is final immediately. The commissioner can close entries early or change the deadline for everyone. Already submitted cards stay sealed. All game times use Eastern time.`],
  ['How does the playoff work?','Pick the four first-round winners to fill the quarterfinals. The Rose and Peach winners meet in the Orange Bowl. The Cotton and Fiesta winners meet in the Sugar Bowl. Pick the two semifinal winners and your national champion before submitting. Changing an earlier pick clears later picks that are no longer possible.'],
  ['How do I score?', 'The Saturday Celebration Bowl awards one point to every on-time entry. Each Tuesday game guarantees one point to on-time entries and pays two for a correct pick submitted before its own kickoff. All other games, including the 11 playoff games, pay one point for a correct pick submitted before kickoff. Later entries receive no points for missed regular games. There are no spreads or confidence weights. A later playoff pick still scores if that team wins the corresponding game against a different opponent. Voided games earn no points.'],
  ['What breaks a tie?', 'The closest prediction of the championship’s combined points, including overtime, wins the tie. Over and under count equally. Exact ties share the same place.'],
  ['Who can see my entry?', 'When you join with a code, your name and email go to the commissioner. A different player can use the same email with a different name. Your picks are private to you and the commissioner. To appear on the public board, opt in under My profile. You can edit, opt out or delete your profile even after submitting. Deletion removes the active profile, leaving a private numbered card for scoring. A fingerprint of the original sign-up prevents duplicate registration. Deleting a profile does not delete earlier exports, backups or a Supabase verification account. Keep your link private. Anyone with it can access your card and change your profile.'],
- ['What is saved on this device?', 'Drafts and practice profiles are saved in this browser when available. A private link retrieves your submitted card from another device. Keep the link to reopen your card. If you lose it, the commissioner can issue a replacement. Avoid shared browsers.'],
- ['Where do the games and results come from?', 'The commissioner supplies the schedule and posts winners. The Cup archive uses the available initials, so different players may have the same initials. College football national champions are listed separately.']
+ ['How do I return to my card?', (publicData.syncDrafts?'Joined players can reopen their synced draft on another device using their private card link. Wait for Synced before leaving. If drafts conflict, compare the two copies and choose one. ':'')+'Guest picks stay in this browser. Only a receipt confirms submission. Keep the link private. The commissioner can replace lost links.'+(publicData.mailEnabled?' Verified players receive a return link and a receipt with their picks. Deadline reminders are optional. Anyone sharing the mailbox can access those cards.':'')],
+ ['Where do the games and results come from?', (publicData.autoScores?'The Cup checks ESPN for matching finals. The commissioner can correct or void results. ':'The commissioner supplies the schedule and posts winners. ')+'The Cup archive uses the available initials, so different players may have the same initials. College football national champions are listed separately.']
  ];
  main.innerHTML=`<section class="section"><h1>Pool rules</h1><p>2026–27 James Heembrock Cup</p><div class="panel">${rules.map(([q,a],i)=>`<details ${i<3?'open':''}><summary>${q}</summary><p>${a}</p></details>`).join('')}<div class="flex space"><a href="https://collegefootballplayoff.com/sports/2026/8/9/bracket" target="_blank" rel="noreferrer">CFP bracket</a> <a href="https://bowlseason.com/sports/bowl/schedule/" target="_blank" rel="noreferrer">Bowl schedule</a></div></div><button class="solid space" data-page="picks">Go to pick sheet</button></section>`;
 }
@@ -585,7 +601,7 @@ function adminLogin(){
 function codeForm(stop=false){
  const replace=adminData.access.enabled;
  show(stop?'Pause sign-ups?':replace?'Replace shared code?':'Create shared code',`<p>${stop?'The current code will stop working. Create a new one to reopen registration.':replace?'The old code will immediately stop accepting new players.':'You’ll get one code to share with everyone. Save it when it appears.'} Existing cards, private links and receipts stay valid.</p>
- <form id="access">${stop?'<input type="hidden" name="stop" value="yes">':`<label class="line space"><input type="checkbox" name="verify" ${adminData.access.verify?'checked':''}>Require email verification at registration</label>
+ <form id="access">${stop?'<input type="hidden" name="stop" value="yes">':`<label class="line space"><input type="checkbox" name="verify" ${adminData.access.verify||!replace&&adminData.automation?.mail?'checked':''}>Require email verification at registration</label>
  <p class="space">Leave this off for code-only access. Only turn it on after configuring a separate email sender and both one-time code templates in Supabase.</p>`}
  <button class="solid wide space">${stop?'Pause sign-ups':replace?'Replace shared code':'Generate code'}</button></form>
  <button class="quiet wide" data-action="close">Cancel</button>`);
@@ -610,14 +626,16 @@ function accessPanel(access){
 function roster(d){
  const entries=new Set(d.entries.map(e=>e.id));
  const active=d.invites.filter(i=>!i.excluded);
+ const pending=active.filter(i=>!entries.has(i.id));
  return `<div class="panel"><div class="between"><h2>${active.filter(i=>entries.has(i.id)).length} of ${active.length} cards submitted</h2><button class="txtlink" data-action="reloadAdmin">Refresh</button></div>
  <div class="flex space"><button class="outline" data-action="export" ${d.entries.some(e=>!e.excluded)?'':'disabled'}>Export private CSV</button>
  <button class="quiet" data-action="create">Create individual invitation</button></div>
- <p class="muted space">Only replace a lost link after confirming who owns the card. A replacement keeps submitted picks. Drafts stay with the old link.</p>
- ${d.invites.map(i=>`<div class="roster-row"><div><b>${esc(i.profile?.name||i.label)}</b>${i.label===myLabel?' · My card':''}
+ <p class="muted space">Only replace a lost link after confirming who owns the card. A replacement keeps submitted picks. ${publicData.syncDrafts?'Synced drafts follow a replacement link.':'Unsent drafts stay on their original device.'}</p>
+ <label class="line space"><input type="checkbox" id="onlyPending">Show outstanding entries only (${pending.length})</label>
+ ${d.invites.map(i=>`<div class="roster-row ${pending.includes(i)?'awaiting':'finished'}"><div><b>${esc(i.profile?.name||i.label)}</b>${i.label===myLabel?' · My card':''}
  ${i.profile?.email?`<p class="muted">${esc(i.profile.email)}${i.verified?' · Verified':''}</p>`:''}
- <small>${i.profile?.name?esc(i.label)+' · ':''}${i.excluded?'Excluded':entries.has(i.id)?'Submitted':'Pending'} · ${i.profile?.visible&&!i.excluded?'Public':'Private'}</small></div>
- <div class="flex"><button class="txtlink" data-rotate="${i.id}">Replace link</button>${d.access?`<button class="txtlink" data-exclude="${i.id}">${i.excluded?'Restore':'Exclude'}</button>`:''}</div></div>`).join('')}</div>`;
+ <small>${i.profile?.name?esc(i.label)+' · ':''}${i.excluded?'Excluded':entries.has(i.id)?'Submitted':'Pending'} · ${i.profile?.visible&&!i.excluded?'Public':'Private'}${i.mail?' · '+Object.entries(i.mail).map(([type,state])=>esc(type+' '+state)).join(' · '):''}</small></div>
+ <div class="flex">${i.verified&&!i.excluded&&d.automation?.mail?`<button class="txtlink" data-copycard="${i.id}">${entries.has(i.id)?'Email receipt':'Email link'}</button>`:''}<button class="txtlink" data-rotate="${i.id}">Replace link</button>${d.access?`<button class="txtlink" data-exclude="${i.id}">${i.excluded?'Restore':'Exclude'}</button>`:''}</div></div>`).join('')}</div>`;
 }
 async function manage(action='manage',body={}){
  const current=adminKey;
@@ -627,6 +645,7 @@ async function manage(action='manage',body={}){
  const {invite,code,...view}=data;
  adminData=view;scoreDraft={...view.settings.winners};totalDraft=view.settings.total;
  if(view.access)publicData.access=view.access;
+ if(view.automation){publicData.mailEnabled=view.automation.mail;publicData.autoScores=view.automation.scores;publicData.syncDrafts=true}
  const mine=myLabel&&view.invites.find(i=>i.label===myLabel);
  if(mine)excluded=!!mine.excluded;
  keepAdmin();
@@ -647,21 +666,22 @@ function adminPage(){
  <div class="admin-strip"><span>${icon('user',16)} ${key?esc(card.profile.name||myLabel||'My card')+' · '+(sealed?'Submitted':'Draft'):'Play with your own card'}</span>
  <button class="txtlink" data-action="myPicks">${key?'My picks':'Join as a player'} ${icon('right',15)}</button></div>
  ${accessPanel(d.access)}
+ ${automationPanel(d)}
  ${roster(d)}
  <div class="panel"><h2>Submission deadline</h2><form id="settings"><label class="field">Eastern time<input type="datetime-local" name="cutoff" value="${year}-${month}-${day}T${hour}:${min}" required></label>
  <label class="line space"><input type="checkbox" name="closed" ${s.closed?'checked':''}>Close entries regardless of date</label>
  <label class="field">Reason for change<input required name="reason" maxlength="200" placeholder="Recorded in the private log"></label>
  <p class="muted space">To reopen, uncheck the box and choose a future deadline. Games already underway stay closed, even after a deadline extension. Submitted cards always stay sealed.</p>
  <button class="solid space">Update deadline</button></form></div>
- <div class="panel"><h2>Game results</h2><p class="muted space">The Saturday bonus is automatic. Choose the other actual winners in order. Changing a playoff result clears impossible later results. You may void a game that does not feed another round.</p><form id="scores"><div id="scoreRows" class="space"></div><button class="solid space">Publish results</button></form></div>
+ <div class="panel"><h2>Game results</h2><p class="muted space">The Saturday bonus is automatic. Choose actual winners in order. Manual changes override imported results. Changing a playoff result clears impossible later results. You may void a game that does not feed another round.</p><form id="scores"><div id="scoreRows" class="space"></div><button class="solid space">Publish results</button></form></div>
  <div class="panel"><h2>Add or update a past season</h2><form id="archive"><label class="field">Season start year<input required type="number" min="1900" max="2025" name="year" placeholder="2025"></label>
- <label class="field">Player and score<textarea rows="6" required name="rows" placeholder="A. B.&#9;24&#10;C.&#9;23"></textarea></label><p class="muted space">Paste two columns without headers, one row per player. Use a tab or comma between the player and the score. Names are reduced to initials before sending. This replaces the published table for that year.</p>
+ <label class="field">Initials, score and optional player number<textarea rows="6" required name="rows" placeholder="A. B.&#9;24&#10;C.&#9;23"></textarea></label><p class="muted space">Separate columns with tabs or commas. Names become initials. This replaces the year’s table. ${d.automation?'To link the same person across years, add a third column with the same private player number each year, for example A.B.,24,102. Use invented numbers, never personal identifiers. Only link confirmed players with permission. Leave blank to keep entries separate.':''}</p>
  <label class="line space"><input type="checkbox" name="final">Season is final</label><button class="solid space">Review archive</button></form></div>
  <div class="panel"><h2>Recent changes</h2>${d.log.map(x=>`<details><summary>${esc(x.stamp)} UTC · ${esc(x.action)}</summary><p style="overflow-wrap:anywhere">${esc(x.details)}</p></details>`).join('')}</div></section>`;
  scoreRows();
 }
 function scoreRows(){
- $('#scoreRows').innerHTML=games.filter(g=>g.id!==1).map(g=>{
+ $('#scoreRows').innerHTML=games.map(g=>{
   const opts=sides(g,scoreDraft);
   if(!games.some(t=>t.sides.includes(g.id)))opts.push('VOID');
   return `<label class="result"><span>${g.id}. ${esc(g.title)}</span><select data-result="${g.id}" ${opts.includes(null)?'disabled':''}><option value="">${opts.includes(null)?'Earlier result needed':'Pending'}</option>${opts.filter(Boolean).map(t=>`<option ${t===scoreDraft[g.id]?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
@@ -677,8 +697,15 @@ function etToISO(local){
  throw Error('Select a valid Eastern time.');
 }
 let pendingArchive=null;
-async function editProfile(p){
- if(API&&key)receive(await api(p?'profile':'delete',{key,profile:p}));
+async function editProfile(p,wantsReminder=reminders){
+ if(API&&key){
+  if(!await flushDraft())return;
+  const r=await api(p?'profile':'delete',{key,profile:p,reminders:wantsReminder});
+  if(r.invite){
+   await openCard(r.invite,r,true);publicData=await api('public',{key});render();rememberLink();return;
+  }
+  receive(r);
+ }
  else{card.profile=p||blank();persist()}
  modal.close();render();toast(p?'Profile saved':'Profile deleted');
  if(API&&key){publicData=await api('public',{key});render()}
@@ -688,12 +715,13 @@ async function submitForm(form){
  switch(form.id){
  case 'identity':
   if(!f.name.trim())throw Error('Enter a display name.');
-  return editProfile({name:f.name.trim(),email:f.email.trim(),visible:!!f.visible});
+  return editProfile({name:f.name.trim(),email:f.email.trim(),visible:!!f.visible},!!f.reminders);
  case 'tiebreak':
-  if(canPick()&&hasTie(+f.points)){card.tie=+f.points;persist();render();modal.close();if(missing().length===0)review();else toast('Tiebreaker saved')}break;
+  if(canPick()&&hasTie(+f.points)){card.tie=+f.points;changedDraft();render();modal.close();if(missing().length===0)review();else toast('Tiebreaker saved')}break;
  case 'join':return register(f);
  case 'testDelivery':return requestEmailCode({test:true,email:f.email.trim().toLowerCase()});
  case 'verify':return verifyEmailCode(form.registration,f.otp);
+ case 'automation':return manage('automation',{version:adminData.settings.version,mail:!!f.mail,scores:!!f.scores,verify:!!f.verify});
  case 'access':return manage('access',{enabled:!f.stop,verify:!!f.verify,version:adminData.settings.version});
  case 'linkform':{
   const next=f.link.trim().split('#invite=').pop();if(!/^[a-f0-9]{32}$/.test(next))throw Error('Paste a valid private card link.');
@@ -705,12 +733,13 @@ async function submitForm(form){
  case 'scores':return manage('scores',{winners:scoreDraft,total:f.total?+f.total:null,version:adminData.settings.version});
  case 'archive':{
   const rows=f.rows.trim().split(/\r?\n/).map(line=>{
-   const [n,s,...bad]=line.split(/\t|,/),short=initials(n.replaceAll('.',' '));
+   const [n,s,num,...bad]=line.split(/\t|,/),short=initials(n.replaceAll('.',' '));
    if(short==='.'||bad.length||!/^\d{1,3}$/.test(s?.trim()||''))throw Error('Use a name and whole number score per row.');
-   return [short,+s];
+   if(num?.trim()&&(!adminData.automation||!/^[0-9]{1,9}$/.test(num.trim())))throw Error('Use an optional private number of 1–9 digits.');
+   return num?.trim()?[short,+s,num.trim()]:[short,+s];
   });
   pendingArchive={rows,year:+f.year,final:!!f.final};
-  show('Publish '+(+f.year)+' results?',`<p>${rows.length} entries · ${f.final?'Final':'Provisional'}. This will replace any existing table for that year.</p>${rows.map(([i,n])=>`<div class="reviewRow"><b>${esc(i)}</b>${n}</div>`).join('')}<button class="solid wide space" data-action="publish">Publish initials and scores</button>`);break;
+  show('Publish '+(+f.year)+' results?',`<p>${rows.length} entries · ${f.final?'Final':'Provisional'}. This will replace any existing table for that year.</p>${rows.map(([i,n,id])=>`<div class="reviewRow"><b>${esc(i)}${id?' · linked #'+esc(id):''}</b>${n}</div>`).join('')}<button class="solid wide space" data-action="publish">Publish initials and scores</button>`);break;
  }
  }
 }
@@ -728,8 +757,15 @@ async function click(b){
  if(d.year){activeYear=d.year;historyPage();return}
  if(d.jump)return jump('g'+d.jump);
  if(d.pick)return pick(+d.pick,+d.side);
+ if(d.copycard){
+  const i=adminData.invites.find(x=>x.id===d.copycard);
+  const what=adminData.entries.some(e=>e.id===i.id)?'private link and locked picks':'private return link';
+  return show('Send a copy?',`<p>Send the ${what} for ${esc(i.label)} to ${esc(i.profile.email)}? Anyone with access to that mailbox can open this card.</p>
+  <button class="solid wide space" data-sendcopy="${i.id}">Send to verified address</button><button class="quiet wide" data-action="close">Cancel</button>`);
+ }
+ if(d.sendcopy)return manage('sendCopy',{id:d.sendcopy});
  if(d.rotate){
-  show('Replace private link?',`<p>The current link will stop working immediately. Any submitted picks remain final. Drafts on the old link will not transfer.</p><button class="solid wide space" data-replace="${d.rotate}">Replace link</button>`);return;
+  show('Replace private link?',`<p>The current link will stop working immediately. Any submitted picks remain final. ${publicData.syncDrafts?'Synced picks transfer. ':''}Unsynced edits stay on the original device. All earlier emailed links stop working.</p><button class="solid wide space" data-replace="${d.rotate}">Replace link</button>`);return;
  }
  if(d.replace)return manage('rotate',{id:d.replace});
  switch(d.action){
@@ -739,15 +775,20 @@ async function click(b){
  case 'join':return joinForm();
  case 'retryJoin':await sync();return joinForm();
  case 'remember':return rememberLink();
- case 'switch':return show('Switch player?',`<p>Save this link before switching. Your draft stays in this browser. Switching also signs you out as commissioner.</p>${privateLink()}<button class="solid wide space" data-action="home">Open a fresh pick sheet</button>`);
+ case 'switch':return show('Switch player?',`<p>Save this link before switching. ${publicData.syncDrafts?'Synced picks will follow the private link.':'Your draft stays in this browser.'} Switching also signs you out as commissioner.</p>${privateLink()}<button class="solid wide space" data-action="home">Open a fresh pick sheet</button>`);
  case 'myPicks':go('picks');if(!key)joinForm();return;
  case 'playNow':go('picks');return joinForm(b.poolCode);
+ case 'verifyContact':return requestEmailCode({contact:true,profile:{email:card.profile.email.toLowerCase()}});
+ case 'resolve':return compareDrafts();
+ case 'takeRemote':return resolveDraft(false);
+ case 'takeLocal':return resolveDraft(true);
+ case 'syncNow':await sync();if(conflict)return compareDrafts();await saveChanges();if(saveIssue)toast(saveIssue);return;
  case 'emailSetup':return emailSetup();
  case 'copyEmail':return copyEmail(b);
  case 'resendEmail':return requestEmailCode($('#verify').registration);
  case 'code':return codeForm();
  case 'pause':return codeForm(true);
- case 'deletePrompt':return show('Delete profile?',`<p>Your saved name, email and public listing will be removed. Your private link and any submitted picks remain valid. We keep a fingerprint of the original registration to prevent duplicates. Earlier exports, backups and any Supabase verification account are unaffected.</p><button class="solid wide space" data-action="delete">Delete profile</button><button class="quiet wide" data-action="close">Cancel</button>`);
+ case 'deletePrompt':return show('Delete profile?',`<p>Your saved name, email and public listing will be removed. Submitted picks remain locked. Emailed links stop working. If prompted, save your new private link. We keep a fingerprint of the original registration to prevent duplicates. Earlier exports, backups and any Supabase verification account are unaffected.</p><button class="solid wide space" data-action="delete">Delete profile</button><button class="quiet wide" data-action="close">Cancel</button>`);
  case 'delete':return editProfile(null);
  case 'link':return linkForm();
  case 'tie':return tieForm();
@@ -762,7 +803,7 @@ async function click(b){
  case 'reset':if(!API)show('Start another practice card?',`<p>This clears the saved picks on this device. Download a CSV first if you want to keep a copy.</p><button class="solid wide space" data-action="restart">Start new card</button>`);break;
  case 'restart':if(!API){card.picks={};card.tie=null;card.local=null;persist();filter='all';go('picks')}break;
  case 'admin':return adminLogin();
- case 'home':history.replaceState(null,'',poolURL());location.reload();break;
+ case 'home':if(!await flushDraft())return;history.replaceState(null,'',poolURL());location.reload();break;
  case 'retry':return sync();
  case 'logout':return logout();
  case 'reloadAdmin':return manage();
@@ -790,6 +831,8 @@ document.addEventListener('submit',e=>{e.preventDefault();run(()=>submitForm(e.t
 document.addEventListener('input',e=>{if(e.target.name==='total')totalDraft=e.target.value===''?null:+e.target.value});
 document.addEventListener('change',e=>{
  const t=e.target;
+ if(t.id==='onlyPending'){for(const el of main.querySelectorAll('.roster-row.finished'))el.hidden=t.checked;return}
+ if(t.id==='provisional'){includeProvisional=t.checked;historyPage();return}
  if(t.id==='day'&&t.value){if(t.value==='tie'){t.value='';tieForm()}else jump('day'+t.value)}
  if(t.dataset.result){
   scoreDraft=cleanPicks({...scoreDraft,[t.dataset.result]:t.value},true);
@@ -816,6 +859,6 @@ async function boot(){
    card=load();
   }catch{storageOK=false}
  }
- render();await sync();
+ render();await sync();liveUpdates();
 }
 boot();

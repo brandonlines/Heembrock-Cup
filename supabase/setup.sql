@@ -55,6 +55,38 @@ alter table heembrock_private.cards
   add column if not exists registration_hash bytea,
   add column if not exists verified boolean not null default false,
   add column if not exists excluded boolean not null default false;
+-- Private unsent drafts. A revision belongs to a card, even after link replacement.
+alter table heembrock_private.cards
+  add column if not exists draft jsonb,
+  add column if not exists revision bigint not null default 0,
+  add column if not exists mail_hash bytea unique,
+  add column if not exists mail_epoch uuid not null default gen_random_uuid(),
+  add column if not exists reminders boolean not null default false;
+alter table heembrock_private.pool
+  add column if not exists worker_installed boolean not null default false,
+  add column if not exists mail_enabled boolean not null default false,
+  add column if not exists scores_enabled boolean not null default false,
+  add column if not exists score_details jsonb not null default '{}',
+  add column if not exists score_holds jsonb not null default '{}',
+  add column if not exists worker_status jsonb not null default '{}';
+-- Jobs refer to a card, never a plaintext address, URL, key or copy of the picks.
+create table if not exists heembrock_private.delivery (
+  id uuid primary key default gen_random_uuid(),
+  card_id uuid not null references heembrock_private.cards(id),
+  epoch uuid not null,
+  kind text not null check (kind in ('link','receipt','reminder')),
+  deadline timestamptz,
+  created timestamptz not null default clock_timestamp(),
+  next_try timestamptz not null default clock_timestamp(),
+  attempts integer not null default 0,
+  state text not null default 'pending' check (state in ('pending','accepted','failed','cancelled')),
+  reason text,
+  unique(card_id,epoch,kind)
+);
+alter table heembrock_private.delivery enable row level security;
+create index if not exists cup_mail_due on heembrock_private.delivery(next_try) where state='pending';
+
+
 create unique index if not exists heembrock_registration on heembrock_private.cards (registration_hash);
 alter table heembrock_private.pool enable row level security;
 alter table heembrock_private.cards enable row level security;
@@ -193,17 +225,65 @@ create or replace function heembrock_private.points(
     else 0 end
 $fn$;
 
+-- Queuing is transactional. Only the optional scheduled worker contacts Resend.
+create or replace function heembrock_private.enqueue(c heembrock_private.cards, what text, due timestamptz default null)
+returns void language plpgsql set search_path='' as $fn$
+begin
+  if c.verified and not c.excluded and coalesce(c.profile->>'email','')<>'' and
+    (select mail_enabled from heembrock_private.pool where id)
+  then
+    insert into heembrock_private.delivery(card_id,epoch,kind,deadline)
+    values(c.id,c.mail_epoch,what,due) on conflict do nothing;
+  end if;
+end
+$fn$;
+
+create or replace function heembrock_private.card_view(c heembrock_private.cards)
+returns jsonb language sql stable set search_path='' as $fn$
+  select jsonb_build_object('label',heembrock_private.card_label(c.id),'profile',c.profile,
+    'verified',c.verified,'excluded',c.excluded,'reminders',c.reminders,
+    'revision',c.revision,'draft',case when c.excluded then null else c.draft end,
+    'mail',coalesce((select jsonb_object_agg(kind,state) from heembrock_private.delivery
+      where card_id=c.id and epoch=c.mail_epoch),'{}'::jsonb),
+    'entry',(select to_jsonb(e)-'id' from heembrock_private.entries e where e.id=c.id))
+$fn$;
+
+-- A missing game is fine in a draft. All included picks must still be possible.
+create or replace function heembrock_private.valid_draft(p jsonb, t jsonb, moment timestamptz, official jsonb)
+returns boolean language plpgsql stable set search_path='' as $fn$
+declare g record; seen jsonb:='{}'; valid jsonb:='{}'; k text; a text; b text;
+begin
+  if jsonb_typeof(p) is distinct from 'object' or
+     (t is not null and t<>'null' and (jsonb_typeof(t)<>'number' or t::text !~ '^[0-9]{1,3}$' or t::text::integer>300))
+     then return false; end if;
+  for g in select * from heembrock_private.games order by id loop
+    k:=g.id::text;
+    if g.id=1 or g.kickoff<=moment then
+      if official ? k then seen:=seen||jsonb_build_object(k,official->k); end if;
+    elsif p ? k then
+      a:=case when left(g.team_a,1)='@' then seen->>substr(g.team_a,2) else g.team_a end;
+      b:=case when left(g.team_b,1)='@' then seen->>substr(g.team_b,2) else g.team_b end;
+      if a is null or b is null or jsonb_typeof(p->k)<>'string' or (p->>k) not in (a,b) then return false; end if;
+      valid:=valid||jsonb_build_object(k,p->k);
+      seen:=seen||jsonb_build_object(k,p->k);
+    end if;
+  end loop;
+  return valid=p;
+end
+$fn$;
+
+
 create or replace function heembrock_private.public_view(secret text)
 returns jsonb language sql stable set search_path = '' as $fn$
   with totals as (
-    select e.id, c.profile, c.key_hash, sum(heembrock_private.points(
+    select e.id, c.profile, c.key_hash, c.mail_hash, sum(heembrock_private.points(
       g.id,e.stamp,g.kickoff,e.picks->>g.id::text,s.winners->>g.id::text
     )) as pts,
     case when s.total is not null then abs(e.tie-s.total) end as gap
     from heembrock_private.entries e join heembrock_private.cards c using(id)
     cross join heembrock_private.games g cross join heembrock_private.pool s
     where not c.excluded
-    group by e.id,c.profile,c.key_hash,e.tie,s.total
+    group by e.id,c.profile,c.key_hash,c.mail_hash,e.tie,s.total
   ), places as (
     select *, rank() over(order by pts desc, gap asc nulls last) as pos, count(*) over() as field
     from totals
@@ -212,11 +292,12 @@ returns jsonb language sql stable set search_path = '' as $fn$
     'time',floor(extract(epoch from clock_timestamp())*1000),
     'access',jsonb_build_object('enabled',s.code_hash is not null,'verify',s.verify_email),
     'cutoff',s.cutoff, 'closed',s.closed, 'winners',s.winners,'total',s.total,
+    'syncDrafts',true,'mailEnabled',s.mail_enabled,'autoScores',s.scores_enabled,'details',s.score_details,
     'board',coalesce((select jsonb_agg(jsonb_build_object(
       'name',profile->>'name','points',pts,'gap',gap,'rank',pos
     ) order by pos,profile->>'name') from places where profile->'visible'='true'::jsonb),'[]'::jsonb),
     'mine',(select jsonb_build_object('points',pts,'gap',gap,'rank',pos,'field',field)
-      from places where key_hash=heembrock_private.hash_key(secret)),
+      from places where heembrock_private.hash_key(secret) in (key_hash,mail_hash)),
     'archive',coalesce((select jsonb_object_agg(year,scores) from heembrock_private.archive),'{}'::jsonb)
   ) from heembrock_private.pool s
 $fn$;
@@ -228,9 +309,15 @@ returns jsonb language sql stable set search_path = '' as $fn$
     'settings',jsonb_build_object('version',s.version,'cutoff',s.cutoff,'closed',s.closed,
       'winners',s.winners,'total',s.total),
     'access',jsonb_build_object('enabled',s.code_hash is not null,'verify',s.verify_email),
+    'automation',jsonb_build_object('installed',s.worker_installed,'mail',s.mail_enabled,
+      'scores',s.scores_enabled,'status',s.worker_status,'holds',s.score_holds,
+      'pending',(select count(*) from heembrock_private.delivery where state='pending'),
+      'failed',(select count(*) from heembrock_private.delivery where state='failed'),
+      'accepted',(select count(*) from heembrock_private.delivery where state='accepted')),
     'invites',coalesce((select jsonb_agg(jsonb_build_object(
       'id',c.id,'label',heembrock_private.card_label(c.id),'profile',c.profile,
-      'excluded',c.excluded,'registered',c.registration_hash is not null,'verified',c.verified
+      'excluded',c.excluded,'registered',c.registration_hash is not null,'verified',c.verified,
+      'mail',(select jsonb_object_agg(kind,state) from heembrock_private.delivery where card_id=c.id and epoch=c.mail_epoch)
     ) order by c.issued) from heembrock_private.cards c),'[]'::jsonb),
     'entries',coalesce((select jsonb_agg(to_jsonb(e)||jsonb_build_object(
       'profile',c.profile,'label',heembrock_private.card_label(c.id),'excluded',c.excluded,
@@ -260,12 +347,36 @@ begin
   then return jsonb_build_object('error','Invalid season or request. Refresh the site.'); end if;
   if op='public' then return heembrock_private.public_view(secret); end if;
 
-  if op in ('manage','create','rotate','archive','scores','settings','access','exclude') then
+  if op in ('manage','create','rotate','archive','scores','settings','access','exclude','automation','sendCopy') then
     select * into s from heembrock_private.pool where admin_hash=h for update;
     if not found then return jsonb_build_object('error','Invalid commissioner key.'); end if;
-    if op in ('scores','settings','access','exclude') and (payload->>'version')::integer is distinct from s.version
+    if op in ('scores','settings','access','exclude','automation') and (payload->>'version')::integer is distinct from s.version
     then return jsonb_build_object('error','Settings changed. Refresh before saving.'); end if;
-    if op='access' then
+    if op='sendCopy' then
+      if not s.mail_enabled then return jsonb_build_object('error','Enable card emails first.'); end if;
+      select * into c from heembrock_private.cards where id=(payload->>'id')::uuid for update;
+      if not found or c.excluded or not c.verified then return jsonb_build_object('error','This card needs a verified contact.'); end if;
+      shortname:=case when exists(select 1 from heembrock_private.entries where id=c.id) then 'receipt' else 'link' end;
+      if exists(select 1 from heembrock_private.delivery where card_id=c.id and epoch=c.mail_epoch and kind=shortname
+           and (state='pending' or created>clock_timestamp()-interval '60 seconds'))
+        then return jsonb_build_object('error','Already queued or sent recently. Wait at least one minute.'); end if;
+      update heembrock_private.delivery set id=gen_random_uuid(),created=clock_timestamp(),next_try=clock_timestamp(),
+        attempts=0,reason=null,state='pending' where card_id=c.id and epoch=c.mail_epoch and kind=shortname;
+      if not found then perform heembrock_private.enqueue(c,shortname); end if;
+      note:=jsonb_build_object('card',heembrock_private.card_label(c.id),'kind',shortname);
+    elsif op='automation' then
+      if not s.worker_installed or jsonb_typeof(payload->'mail') is distinct from 'boolean'
+        or jsonb_typeof(payload->'scores') is distinct from 'boolean'
+        then return jsonb_build_object('error','Install the automation SQL and choose both settings.'); end if;
+      if (payload->>'mail')::boolean and not coalesce((s.worker_status->>'keyReady')::boolean,false)
+        then return jsonb_build_object('error','Add heembrock_resend_key in Vault and wait for the next worker check.'); end if;
+      if payload ? 'verify' and jsonb_typeof(payload->'verify') is distinct from 'boolean' then
+        return jsonb_build_object('error','Select the verification setting.'); end if;
+      update heembrock_private.pool set mail_enabled=(payload->>'mail')::boolean,
+        verify_email=case when code_hash is not null and payload ? 'verify' then (payload->>'verify')::boolean else verify_email end,
+        scores_enabled=(payload->>'scores')::boolean,version=version+1 where id;
+      note:=jsonb_build_object('mail',payload->'mail','scores',payload->'scores','verify',payload->'verify');
+    elsif op='access' then
       if jsonb_typeof(payload->'enabled') is distinct from 'boolean'
         or jsonb_typeof(payload->'verify') is distinct from 'boolean'
       then return jsonb_build_object('error','Choose the registration settings.'); end if;
@@ -283,6 +394,9 @@ begin
       update heembrock_private.cards set excluded=(payload->>'excluded')::boolean
         where id=(payload->>'id')::uuid returning * into c;
       if not found then return jsonb_build_object('error','Unknown card.'); end if;
+      if c.excluded then
+        update heembrock_private.delivery set state='cancelled' where card_id=c.id and state in ('pending','failed');
+      end if;
       update heembrock_private.pool set version=version+1 where id=true;
       note := jsonb_build_object('card',heembrock_private.card_label(c.id),'excluded',c.excluded);
     elsif op='create' then
@@ -291,10 +405,12 @@ begin
       note := to_jsonb(heembrock_private.card_label(c.id));
     elsif op='rotate' then
       invitation := heembrock_private.new_key();
-      update heembrock_private.cards set key_hash=heembrock_private.hash_key(invitation)
+      update heembrock_private.cards set key_hash=heembrock_private.hash_key(invitation),mail_hash=null,mail_epoch=gen_random_uuid()
         where id=(payload->>'id')::uuid returning * into c;
       if not found then return jsonb_build_object('error','Unknown card.'); end if;
       note := to_jsonb(heembrock_private.card_label(c.id));
+      update heembrock_private.delivery set state='cancelled' where card_id=c.id and state in ('pending','failed');
+      perform heembrock_private.enqueue(c,'link');
     elsif op='settings' then
       new_cutoff := (payload->>'cutoff')::timestamptz;
       if new_cutoff is null or not isfinite(new_cutoff)
@@ -311,7 +427,15 @@ begin
         or (payload->>'total') !~ '^[0-9]{1,3}$' or (payload->>'total')::integer>300
         or coalesce(data->>'48','VOID')='VOID')
       then return jsonb_build_object('error','Check the championship result and total.'); end if;
-      update heembrock_private.pool set winners=data,total=(payload->>'total')::integer,version=version+1 where id=true;
+      -- An intentional commissioner correction or clearance always wins.
+      for shortname in select id::text from heembrock_private.games loop
+        if (s.winners->shortname) is distinct from (data->shortname) or
+           (shortname='48' and s.total is distinct from (payload->>'total')::integer) then
+          s.score_holds:=s.score_holds||jsonb_build_object(shortname,true);
+          s.score_details:=s.score_details-shortname;
+        end if;
+      end loop;
+      update heembrock_private.pool set score_details=s.score_details,score_holds=s.score_holds,winners=data,total=(payload->>'total')::integer,version=version+1 where id=true;
       note := jsonb_build_object('winners',data,'total',payload->'total');
     elsif op='archive' then
       num := (payload->>'year')::integer;
@@ -320,13 +444,19 @@ begin
         or jsonb_typeof(scores) is distinct from 'array' or jsonb_array_length(scores) not between 1 and 500
       then return jsonb_build_object('error','Check the archive year and entries.'); end if;
       for item in select value from jsonb_array_elements(scores) loop
-        if jsonb_array_length(item)<>2 or jsonb_typeof(item->0) is distinct from 'string'
+        if jsonb_array_length(item) not in (2,3) or
+          (jsonb_array_length(item)=3 and (jsonb_typeof(item->2)<>'string' or item->>2 !~ '^[0-9]{1,9}$')) or jsonb_typeof(item->0) is distinct from 'string'
           or (item->>0) !~ '^([[:upper:]]\.){1,3}$' or jsonb_typeof(item->1) is distinct from 'number'
           or (item->>1) !~ '^[0-9]{1,3}$'
         then return jsonb_build_object('error','Only initials and a whole number score can be archived.'); end if;
       end loop;
-      select jsonb_agg(value order by (value->>1)::integer desc,ord) into normalized
+      select jsonb_agg(case when jsonb_array_length(value)=2 then value else
+        jsonb_build_array(value->0,value->1,left(encode(heembrock_private.hash_key(
+          s.registration_salt::text||':archive:'||(value->>2)),'hex'),24)) end
+        order by (value->>1)::integer desc,ord) into normalized
         from jsonb_array_elements(scores) with ordinality as t(value,ord);
+      if exists(select 1 from jsonb_array_elements(normalized) e where e->>2 is not null group by e->>2 having count(*)>1)
+        then return jsonb_build_object('error','Use each private player number only once per season.'); end if;
       insert into heembrock_private.archive(year,scores) values (num,jsonb_build_object('rows',normalized,'final',payload->'final'))
         on conflict (year) do update set scores=excluded.scores;
       note := jsonb_build_object('year',num,'count',jsonb_array_length(normalized));
@@ -362,23 +492,42 @@ begin
       heembrock_private.registration(s.registration_salt,x.profile->>'name',x.profile->>'email')=fingerprint)
     then return jsonb_build_object('error','This player is already registered. Use your private link or ask the commissioner for a replacement. Family members sharing an email should use different names.'); end if;
     invitation := heembrock_private.new_key();
-    insert into heembrock_private.cards(key_hash,registration_hash,verified,profile)
-      values(heembrock_private.hash_key(invitation),fingerprint,validated,
+    insert into heembrock_private.cards(key_hash,registration_hash,verified,reminders,profile)
+      values(heembrock_private.hash_key(invitation),fingerprint,validated,validated and coalesce(payload->'reminders'='true'::jsonb,false),
         jsonb_build_object('name',shortname,'email',email,'visible',data->'visible')) returning * into c;
-    return jsonb_build_object('invite',invitation,'profile',c.profile,'entry',null,'label',heembrock_private.card_label(c.id));
+    perform heembrock_private.enqueue(c,'link');
+    return heembrock_private.card_view(c)||jsonb_build_object('invite',invitation);
   end if;
 
-  if op is null or op not in ('me','profile','delete','submit')
+  if op is null or op not in ('me','profile','delete','submit','draft','verifyContact')
   then return jsonb_build_object('error','Unknown request.'); end if;
   -- Lock in the same order as the commissioner. An entry cannot race a closure or link rotation.
-  if op='submit' then select * into s from heembrock_private.pool for share; end if;
+  if op in ('submit','draft','verifyContact') then select * into s from heembrock_private.pool for share; end if;
   if op='profile' then select * into s from heembrock_private.pool for update; end if;
-  select * into c from heembrock_private.cards where key_hash=h for update;
+  select * into c from heembrock_private.cards where h in (key_hash,mail_hash) for update;
   if not found then return jsonb_build_object('error','Open your latest private invitation.'); end if;
-  if c.excluded and op in ('submit','profile') then
+  if c.excluded and op not in ('me','delete') then
     return jsonb_build_object('error','The commissioner has excluded this card. Contact them for help.');
   end if;
-  if op='profile' then
+  if op='verifyContact' then
+    if c.profile is null or not exists(select 1 from auth.users u where u.id=auth.uid()
+        and u.email_confirmed_at is not null and lower(u.email)=lower(c.profile->>'email'))
+      then return jsonb_build_object('error','Verify your saved address first.'); end if;
+    update heembrock_private.cards set verified=true where id=c.id returning * into c;
+    perform heembrock_private.enqueue(c,'link');
+    if exists(select 1 from heembrock_private.entries where id=c.id) then perform heembrock_private.enqueue(c,'receipt'); end if;
+  elsif op='draft' then
+    submitted:=clock_timestamp();
+    if s.closed or submitted>=s.cutoff then return jsonb_build_object('error','Entries are closed.'); end if;
+    if exists(select 1 from heembrock_private.entries where id=c.id) then return heembrock_private.card_view(c); end if;
+    if payload->'revision' is distinct from to_jsonb(c.revision) then
+      return heembrock_private.card_view(c)||jsonb_build_object('conflict',true); end if;
+    if not heembrock_private.valid_draft(payload->'picks',payload->'tie',submitted,s.winners) then
+      return jsonb_build_object('error','Check the open games and playoff matchups.'); end if;
+    update heembrock_private.cards set revision=revision+1,draft=jsonb_build_object(
+      'picks',payload->'picks','tie',payload->'tie','stamp',submitted)
+      where id=c.id returning * into c;
+  elsif op='profile' then
     data := payload->'profile';
     shortname := trim(data->>'name'); email := trim(data->>'email');
     if jsonb_typeof(data->'name') is distinct from 'string' or length(shortname) not between 1 and 36
@@ -393,23 +542,40 @@ begin
       then return jsonb_build_object('error','That player name and email are already used.'); end if;
     end if;
     update heembrock_private.cards set profile=jsonb_build_object('name',shortname,'email',email,'visible',data->'visible'),
-      verified=c.verified and lower(email)=lower(coalesce(c.profile->>'email',''))
+      verified=c.verified and lower(email)=lower(coalesce(c.profile->>'email','')),
+      reminders=c.verified and lower(email)=lower(c.profile->>'email') and coalesce(payload->'reminders'='true'::jsonb,c.reminders),
+      mail_epoch=case when lower(email)<>lower(coalesce(c.profile->>'email','')) then gen_random_uuid() else c.mail_epoch end
       where id=c.id returning * into c;
   elsif op='delete' then
-    update heembrock_private.cards set profile=null,verified=false where id=c.id returning * into c;
+    update heembrock_private.cards set profile=null,verified=false,reminders=false,mail_epoch=gen_random_uuid() where id=c.id returning * into c;
   elsif op='submit' then
     submitted := clock_timestamp();
     if s.closed or submitted>=s.cutoff then return jsonb_build_object('error','Entries are closed.'); end if;
     if exists(select 1 from heembrock_private.entries where id=c.id)
       then return jsonb_build_object('error','Already submitted. Reopen your link for your receipt.'); end if;
+    if coalesce(payload->'revision','0'::jsonb) is distinct from to_jsonb(c.revision) then
+      return jsonb_build_object('error','This draft changed on another device. Refresh and review your picks.'); end if;
     if jsonb_typeof(payload->'tie') is distinct from 'number' or (payload->>'tie') !~ '^[0-9]{1,3}$'
       or (payload->>'tie')::integer>300 then return jsonb_build_object('error','Enter the championship tiebreaker.'); end if;
     msg := heembrock_private.check_card(payload->'picks',submitted,s.winners,false);
     if msg is not null then return jsonb_build_object('error',msg); end if;
     insert into heembrock_private.entries(id,stamp,picks,tie)
       values(c.id,submitted,payload->'picks',(payload->>'tie')::integer);
+    update heembrock_private.cards set draft=null,revision=revision+1 where id=c.id returning * into c;
+    perform heembrock_private.enqueue(c,'receipt');
   end if;
-  return jsonb_build_object('profile',c.profile,'label',heembrock_private.card_label(c.id),'excluded',c.excluded,'entry',(select to_jsonb(e)-'id' from heembrock_private.entries e where e.id=c.id));
+  -- Do not let an earlier mailbox retain access to a changed contact.
+  -- If the user is on that emailed link, give them a fresh primary one.
+  if op in ('delete','profile') and not c.verified and c.mail_hash is not null then
+    if h=c.mail_hash then invitation:=heembrock_private.new_key(); end if;
+    update heembrock_private.cards set mail_hash=null,key_hash=coalesce(heembrock_private.hash_key(invitation),key_hash)
+      where id=c.id returning * into c;
+  end if;
+  if op in ('delete','profile','submit') then
+    update heembrock_private.delivery set state='cancelled' where card_id=c.id and state in ('pending','failed')
+      and (epoch<>c.mail_epoch or (kind='reminder' and (not c.reminders or op='submit')));
+  end if;
+  return heembrock_private.card_view(c)||case when invitation is null then '{}'::jsonb else jsonb_build_object('invite',invitation) end;
 exception when data_exception then
   return jsonb_build_object('error','Invalid input. Check the fields and try again.');
 end

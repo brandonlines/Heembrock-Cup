@@ -198,3 +198,36 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--green)}
 #join input[name=code]{font-family:ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase}
 .line input[type=checkbox]{flex:none}
 @media(max-width:620px){.admin-strip{font-size:13px;padding:12px}.admin-strip .flex{width:100%;justify-content:space-between}.roster-row{gap:8px}}
+
+/* Draft, delivery and career summaries */
+#draftState,#smallState{overflow-wrap:anywhere}
+#smallState{display:block;color:var(--muted);font-size:11px;margin-top:4px}
+#smallState:empty{display:none}
+#smallState button,#draftState button{color:#944315;text-decoration:underline;font-size:inherit}
+.deliveryStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:18px 0}
+.deliveryStats>div{background:#f0f5ee;padding:14px 16px;border-radius:10px}
+.deliveryStats b,.deliveryStats span,.careers small{display:block}
+.deliveryStats b{color:var(--pine);font-size:26px;line-height:1.15;font-variant-numeric:tabular-nums}
+.deliveryStats span,.careers small{color:#4e675c;font-size:13px;font-weight:500;margin-top:4px}
+.careers td,.careers th{text-align:right;white-space:nowrap}
+.careers td:nth-child(2),.careers th:nth-child(2){text-align:left}
+.careers td:last-child{font-weight:750}
+.section .tabs{max-width:100%;flex-wrap:wrap}
+.tablebox{overflow-x:auto}
+#automation label{font-weight:650}
+@media(max-width:620px){
+ .deliveryStats{gap:6px}.deliveryStats>div{padding:11px 9px}
+ .deliveryStats b{font-size:21px}.deliveryStats span,.careers small{font-size:11px}
+ .careers td,.careers th{font-size:12px;padding:10px 6px}
+ #smallState{max-width:46vw}
+}
+.roster-row[hidden]{display:none}
+.careers th:first-child,.careers td:first-child{width:36px}
+.careers td:nth-child(2) small{white-space:normal;max-width:230px}
+@media(max-width:620px){
+ .careers th{letter-spacing:.15px;font-size:10px}
+ .careers th,.careers td{padding:10px 4px}
+ .careers th:first-child,.careers td:first-child{width:22px}
+ .careers td:nth-child(2) small{max-width:70px}
+ .careers tbody td:last-child{font-size:14px;color:var(--pine)}
+}
