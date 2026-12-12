@@ -337,13 +337,86 @@ function joinForm(code=''){
  <button class="solid wide space">${verify?'Send verification code':'Create my card'} ${icon('right',16)}</button></form>
  <button class="quiet wide" data-action="link">Already joined? Open my private card</button>`);
 }
+const emailSubject='Your James Heembrock Cup verification code';
+const templateSource='https://github.com/brandonlines/Heembrock-Cup/blob/main/docs/verification-email.html';
+const templateFile=(document.currentScript?.src||'app.js').replace(/app\.js(?:\?.*)?$/,'verification-email.html');
+function emailSetup(){
+ if(!adminKey||!adminData||section!=='admin')return;
+ const ref=SUPABASE_URL.match(/^https:\/\/([a-z0-9-]+)\.supabase\.co\/?$/)?.[1];
+ const dashboard='https://supabase.com/dashboard/project/'+(ref||'_')+'/auth/';
+ const link=(path,label)=>`<a href="${dashboard+path}" target="_blank" rel="noreferrer">${label}</a>`;
+ show('Email setup &amp; test',`
+ <p>Check delivery before requiring verification. This test leaves the shared code, your card and the player list unchanged.</p>
+ <details><summary>1. Connect a sender</summary>
+ <p>In ${link('smtp','Supabase SMTP settings')}, enable custom SMTP. Enter the sender name James Heembrock Cup and the mailbox, host, port and credentials from your sender. Save the settings. Keep the password in Supabase.</p>
+ <p>Using <a href="https://resend.com/domains" target="_blank" rel="noreferrer">Resend</a>? Verify a subdomain you control through DNS. The GitHub Pages URL can stay as it is. Use <b>smtp.resend.com</b>, port <b>465</b>, username <b>resend</b> and a domain-restricted sending key as the SMTP password.</p>
+ <p>In ${link('providers','Sign In / Providers')}, enable Email, new sign-ups and Confirm email. Check the hourly quota under ${link('rate-limits','Rate Limits')}.</p></details>
+ <details><summary>2. Set both email templates</summary>
+ <p>In ${link('templates','Email Templates')}, update <b>Confirm sign up</b> and <b>Magic link or OTP</b>. Use the same subject and HTML for each, then save both.</p>
+ <label class="field">Subject<input readonly value="${emailSubject}"></label>
+ <button class="outline space" data-action="copyEmail">Copy email HTML</button>
+ <p>Or open the <a href="${templateSource}" target="_blank" rel="noreferrer">template on GitHub</a> and select Copy raw file.</p></details>
+ <form id="testDelivery"><label class="field">3. Your test email<input required type="email" name="email" maxlength="160" autocomplete="off" placeholder="An address outside the Supabase team"></label>
+ <p class="space">Use an inbox you control. Sending a code can create a Supabase Auth user. No Cup entry will be created.</p>
+ <button class="solid wide space">Send test code ${icon('right',16)}</button></form>`);
+}
+async function copyEmail(button){
+ if(!adminKey||!adminData)return;
+ try{
+  const r=await fetch(templateFile,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
+  const html=await r.text();
+  if(!r.ok||!html.includes('{{ .Token }}'))throw Error();
+  await navigator.clipboard.writeText(html);
+  button.textContent='Email HTML copied';
+ }catch{throw Error('Open the template on GitHub and use Copy raw file.')}
+}
+function authMessage(path,status,code){
+ if(code==='email_address_not_authorized')return 'Supabase is restricting delivery to the project team. Ask the commissioner to check custom SMTP.';
+ if(code==='email_address_invalid')return 'Check the email address and try again with a working inbox.';
+ if(code==='email_provider_disabled'||code==='signup_disabled')return 'Email sign-ups are disabled. Ask the commissioner to check the Supabase email provider and new sign-ups.';
+ if(status===429||['over_email_send_rate_limit','over_request_rate_limit'].includes(code))return 'Too many requests. Check for a recent message, then wait before trying again. The commissioner can check the Supabase email rate limit.';
+ if(code==='otp_expired'||path==='verify'&&status<500)return 'That code is invalid or expired. Use the most recent email or request a new code.';
+ return 'The email service is unavailable. Ask the commissioner to check SMTP settings and Supabase Auth logs.';
+}
 async function emailAuth(path,body){
- const r=await fetch(SUPABASE_URL.replace(/\/$/,'')+'/auth/v1/'+path,{
-  method:'POST',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',
-  headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
-  body:JSON.stringify(body),signal:AbortSignal.timeout(18000)});
- if(!r.ok)throw Error(path==='otp'?'Unable to send an email. Wait a minute and try again or ask the commissioner to check email delivery.':'Invalid or expired verification code. Try again.');
- return r.json();
+ if(invalidConfig||!API)throw Error('Check the Supabase project URL and publishable key.');
+ let r;
+ try{
+  r=await fetch(SUPABASE_URL.replace(/\/$/,'')+'/auth/v1/'+path,{
+   method:'POST',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',
+   headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
+   body:JSON.stringify(body),signal:AbortSignal.timeout(18000)});
+ }catch{throw Error('Could not reach the email service. Check your connection and inbox before trying again.')}
+ const result=await r.json().catch(()=>null);
+ if(!r.ok)throw Error(authMessage(path,r.status,result?.code));
+ return result;
+}
+async function requestEmailCode(details){
+ const testing=details.test===true;
+ if(testing&&(!adminKey||!adminData||section!=='admin'))throw Error('Sign in as commissioner to test delivery.');
+ const email=testing?details.email:details.profile.email;
+ await emailAuth('otp',{email,create_user:true});
+ show('Check your email',`<p>Enter the one-time code sent to <b>${esc(email)}</b>. Use the newest message and check your spam folder if needed.</p>
+ <form id="verify"><label class="field">Verification code<input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required></label>
+ <button class="solid wide space">${testing?'Verify test code':'Verify and create my card'}</button></form>
+ <p class="space">If you need a new code, wait at least a minute before requesting another.</p>
+ <div class="flex"><button class="quiet" data-action="resendEmail">Resend code</button><button class="quiet" data-action="${testing?'emailSetup':'join'}">Start over</button></div>`);
+ $('#verify').registration=details;
+}
+async function verifyEmailCode(details,token){
+ const testing=details.test===true;
+ if(testing&&(!adminKey||!adminData||section!=='admin'))throw Error('Sign in as commissioner to test delivery.');
+ const email=testing?details.email:details.profile.email;
+ const session=await emailAuth('verify',{email,token:token.trim(),type:'email'});
+ if(!session?.access_token||session.user?.email?.toLowerCase()!==email||!session.user.email_confirmed_at)
+  throw Error('The email address could not be verified. Start over and check the address.');
+ // Never persist Auth tokens. Only a real registration uses the access token.
+ if(!testing)return finishJoin(details,session.access_token);
+ show('Email test passed',`<p>Supabase verified <b>${esc(email)}</b>. No Cup entry or registration setting changed.</p>
+ <p class="space">If this was a new address, run the test again in a minute with the same inbox to check the returning-player template.</p>
+ <p class="space">When ready, select Require email verification when creating a shared code. If you’ve shared a code already, run <a href="https://github.com/brandonlines/Heembrock-Cup/blob/main/supabase/enable-email-verification.sql" target="_blank" rel="noreferrer">this SQL update</a> in Supabase to keep it. Replacing a code invalidates the old one.</p>
+ <button class="solid wide space" data-action="close">Back to Commissioner</button>
+ <button class="quiet wide" data-action="emailSetup">Test another delivery</button>`);
 }
 async function register(f){
  if(key)throw Error('You already have a card open.');
@@ -352,13 +425,7 @@ async function register(f){
  if(!publicData.access?.verify)return finishJoin(details);
  const check=await api('checkCode',{code:details.code});
  if(!check.verify)throw Error('Registration settings changed. Reload the pool and try again.');
- await emailAuth('otp',{email:details.profile.email,create_user:true});
- show('Check your email',`<p>Enter the one-time code sent to ${esc(details.profile.email)}.</p>
- <form id="verify"><label class="field">Verification code<input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required></label>
- <button class="solid wide space">Verify and create my card</button></form>
- <button class="quiet wide" data-action="join">Start over</button>`);
- // The pending registration only lives on this form. Discard it on close.
- $('#verify').registration=details;
+ return requestEmailCode(details);
 }
 async function finishJoin(details,token){
  const r=await api('join',details,token);
@@ -534,10 +601,11 @@ function showCode(secret){
  if(!key)$('#playNow').poolCode=code;
 }
 function accessPanel(access){
- if(!access)return `<div class="panel"><h2>Shared access</h2><p class="space">Run the updated <a href="https://github.com/brandonlines/Heembrock-Cup/blob/main/supabase/setup.sql" target="_blank" rel="noreferrer">setup.sql</a> once in the Supabase SQL Editor, then refresh this page. Your commissioner key, existing cards and results stay in place.</p></div>`;
+ const mail='<button class="outline" data-action="emailSetup">Email setup &amp; test</button>';
+ if(!access)return `<div class="panel"><h2>Shared access</h2><p class="space">Run the updated <a href="https://github.com/brandonlines/Heembrock-Cup/blob/main/supabase/setup.sql" target="_blank" rel="noreferrer">setup.sql</a> once in the Supabase SQL Editor, then refresh this page. Your commissioner key, existing cards and results stay in place.</p><div class="space">${mail}</div></div>`;
  return `<div class="panel"><div class="between"><h2>Shared access</h2><span class="status ${access.enabled?'':'neutral'}">${access.enabled?'Code active':'Off'}</span></div>
  <p class="space">${access.enabled?'Share one link and one code with your group. '+(access.verify?'New players must verify their email.':'Email verification is off.')+' If you lose the code, replace it here.':'Create one code for everyone. Each player will receive a private return link when they join.'}</p>
- <div class="flex space"><button class="solid" data-action="code">${access.enabled?'Replace shared code':'Create shared code'}</button>${access.enabled?'<button class="outline" data-action="pause">Pause sign-ups</button>':''}</div></div>`;
+ <div class="flex space"><button class="solid" data-action="code">${access.enabled?'Replace shared code':'Create shared code'}</button>${access.enabled?'<button class="outline" data-action="pause">Pause sign-ups</button>':''}${mail}</div></div>`;
 }
 function roster(d){
  const entries=new Set(d.entries.map(e=>e.id));
@@ -624,12 +692,8 @@ async function submitForm(form){
  case 'tiebreak':
   if(canPick()&&hasTie(+f.points)){card.tie=+f.points;persist();render();modal.close();if(missing().length===0)review();else toast('Tiebreaker saved')}break;
  case 'join':return register(f);
- case 'verify':{
-  const details=form.registration;
-  const session=await emailAuth('verify',{email:details.profile.email,token:f.otp.trim(),type:'email'});
-  if(!session.access_token)throw Error('Email verification failed. Please try again.');
-  return finishJoin(details,session.access_token);
- }
+ case 'testDelivery':return requestEmailCode({test:true,email:f.email.trim().toLowerCase()});
+ case 'verify':return verifyEmailCode(form.registration,f.otp);
  case 'access':return manage('access',{enabled:!f.stop,verify:!!f.verify,version:adminData.settings.version});
  case 'linkform':{
   const next=f.link.trim().split('#invite=').pop();if(!/^[a-f0-9]{32}$/.test(next))throw Error('Paste a valid private card link.');
@@ -678,6 +742,9 @@ async function click(b){
  case 'switch':return show('Switch player?',`<p>Save this link before switching. Your draft stays in this browser. Switching also signs you out as commissioner.</p>${privateLink()}<button class="solid wide space" data-action="home">Open a fresh pick sheet</button>`);
  case 'myPicks':go('picks');if(!key)joinForm();return;
  case 'playNow':go('picks');return joinForm(b.poolCode);
+ case 'emailSetup':return emailSetup();
+ case 'copyEmail':return copyEmail(b);
+ case 'resendEmail':return requestEmailCode($('#verify').registration);
  case 'code':return codeForm();
  case 'pause':return codeForm(true);
  case 'deletePrompt':return show('Delete profile?',`<p>Your saved name, email and public listing will be removed. Your private link and any submitted picks remain valid. We keep a fingerprint of the original registration to prevent duplicates. Earlier exports, backups and any Supabase verification account are unaffected.</p><button class="solid wide space" data-action="delete">Delete profile</button><button class="quiet wide" data-action="close">Cancel</button>`);

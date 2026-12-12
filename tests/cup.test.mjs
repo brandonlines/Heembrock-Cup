@@ -159,7 +159,7 @@ test('Friday lock, commissioner override, and no changes to sealed cards',async(
  const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
  assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','app.js']);
   assert.equal(read('index.html').replaceAll('"docs/','"'),html);
-async function open(invite="",saved={}){
+async function open(invite="",saved={},mail=null){
   const nodes={};
   function node(name){
    return nodes[name]??={innerHTML:'',classList:{toggle(){}},insertAdjacentHTML(_,s){this.innerHTML=s+this.innerHTML},addEventListener(){},focus(){},scrollIntoView(){},
@@ -173,10 +173,24 @@ async function open(invite="",saved={}){
    window:{addEventListener(){},scrollBy(){},scrollTo(){}},setInterval(){},setTimeout(){},clearTimeout(){},
    localStorage:{getItem:k=>saved[k]||null,setItem:(k,v)=>saved[k]=v,removeItem:k=>delete saved[k]},
    fetch:async(url,init)=>{
+    if(mail&&url.startsWith('https://test.supabase.co/auth/v1/')){
+      assert.equal(init.headers.apikey,'sb_publishable_test');
+      assert.equal(init.headers.Authorization,undefined);
+      assert.equal(init.credentials,'omit');
+      const response=mail.send(url.split('/').at(-1),JSON.parse(init.body));
+      return {ok:!response.status,status:response.status||200,json:async()=>response};
+    }
     assert.equal(url,'https://test.supabase.co/rest/v1/rpc/heembrock');
     assert.equal(init.headers.apikey,'sb_publishable_test');
     const {payload}=JSON.parse(init.body);
-    const result=await rpc(payload.action,payload);
+    if(init.headers.Authorization){
+      assert.equal(init.headers.Authorization,'Bearer simulated-token');
+      assert.equal(payload.action,'join');
+      await db.exec("set role authenticated; select set_config('test.uid','01010101-1111-4000-8000-111111111111',false);");
+    }
+    let result;
+    try{result=await rpc(payload.action,payload)}
+    finally{if(init.headers.Authorization)await db.exec("reset role; select set_config('test.uid','',false); set role anon;")}
     return {ok:true,json:async()=>result};
    }});
   const run=s=>vm.runInContext(s,cx);
@@ -368,4 +382,83 @@ test('reapplying the setup keeps the active code, commissioner, private links an
  assert.deepEqual(await admin('manage'),before);
  assert.deepEqual((await rpc('me',{key:a.invite})).entry,r.entry);
  assert.ok((await rpc('join',{code,profile:player('New player')})).invite);
+});
+
+test('existing shared code can opt in to email verification and roll back without rotation',async()=>{
+ const sql=read('supabase/enable-email-verification.sql');
+ async function run(query){
+  await db.exec('reset role');
+  try{return (await db.exec(query)).at(-1).rows[0].result}
+  finally{await db.exec('set role anon')}
+ }
+ await access(false);
+ assert.match(await run(sql),/No active code/);
+ const {code}=await access();
+ const previous=await admin('manage');
+ assert.match(await run(sql),/Updated/);
+ assert.match(await run(sql),/Already configured/);
+ assert.equal((await rpc('checkCode',{code})).verify,true);
+ const current=await admin('manage');
+ assert.equal(current.settings.version,previous.settings.version+1);
+ assert.deepEqual(current.entries,previous.entries);
+ assert.deepEqual(current.invites,previous.invites);
+ assert.match(await run(sql.replace('values (true)','values (false)')),/Updated/);
+ assert.equal((await rpc('checkCode',{code})).verify,false);
+});
+function mockMailbox(){
+ const calls=[];
+ return {calls,send(path,body){
+  calls.push([path,body]);
+  if(path==='otp')return {};
+  assert.equal(path,'verify');
+  if(body.token!=='01234567')return {status:403,code:'otp_expired'};
+  return {access_token:'simulated-token',refresh_token:'mock-refresh',user:{email:body.email,email_confirmed_at:first}};
+ }};
+}
+test('commissioner delivery test verifies a code without creating a player, changing access or storing a session',async()=>{
+ const mail=mockMailbox(),saved={},client=await open('',saved,mail);
+ const start=()=>client('submitForm({id:"testDelivery",values:{email:"tester@example.test"}})');
+ await assert.rejects(start(),/Sign in/);
+ assert.equal(mail.calls.length,0);
+ await client('submitForm({id:"login",values:{secret:"'+key+'"}})');
+ const before=await admin('manage');
+ client('emailSetup()');
+ assert.match(client('modal.innerHTML'),/Email setup/);
+ await start();
+ const confirm=otp=>client('submitForm({id:"verify",registration:document.querySelector("#verify").registration,values:{otp:"'+otp+'"}})');
+ await assert.rejects(confirm('999999'),/invalid or expired/);
+ await client('click({dataset:{action:"resendEmail"}})');
+ await confirm('01234567');
+ assert.deepEqual(mail.calls.map(([k])=>k),['otp','verify','otp','verify']);
+ assert.deepEqual(mail.calls[0][1],{email:'tester@example.test',create_user:true});
+ assert.deepEqual(mail.calls.at(-1)[1],{email:'tester@example.test',token:'01234567',type:'email'});
+ assert.match(client('modal.innerHTML'),/Email test passed/);
+ assert.deepEqual(before,await admin('manage'));
+ assert.equal(client('key'),'');
+ assert.equal(client('section'),'admin');
+ assert.doesNotMatch(JSON.stringify(saved)+client('modal.innerHTML'),/simulated-token|mock-refresh|01234567/);
+ const template=read('docs/verification-email.html');
+ assert.equal((template.match(/\{\{ \.Token \}\}/g)||[]).length,1);
+ assert.doesNotMatch(template,/href=|src=|ConfirmationURL|<script/i);
+});
+test('verified entry checks the pool code before requesting mail and binds the verified address to the new card',async()=>{
+ const {code}=await access(true,true);
+ const saved={},mail=mockMailbox(),client=await open('',saved,mail);
+ const register=code=>client('register('+JSON.stringify({name:'Receiver',email:'Example@example.test',code})+')');
+ await assert.rejects(register('invalid'),/shared code/);
+ assert.equal(mail.calls.length,0);
+ await register(code);
+ assert.equal(client('key'),'');
+ assert.deepEqual(mail.calls[0][1],{email:'example@example.test',create_user:true});
+ await client('submitForm({id:"verify",registration:document.querySelector("#verify").registration,values:{otp:"01234567"}})');
+ assert.equal(client('card.profile.name'),'Receiver');
+ assert.ok((await admin('manage')).invites.find(c=>c.profile?.name==='Receiver').verified);
+ assert.doesNotMatch(JSON.stringify(saved),/simulated-token|mock-refresh|01234567/);
+});
+test('delivery failures explain team-only sending, provider setup and rate limits without exposing raw provider errors',async()=>{
+ const mail=mockMailbox(),client=await open('',{},mail);
+ for(const [status,code,message] of [[400,'email_address_not_authorized',/custom SMTP/],[429,'over_email_send_rate_limit',/rate limit/],[422,'signup_disabled',/sign-ups are disabled/],[500,'unexpected_failure',/Auth logs/]]){
+  mail.send=()=>({status,code,message:'untrusted content'});
+  await assert.rejects(client('emailAuth("otp",{})'),e=>message.test(e.message)&&!e.message.includes('untrusted content'));
+ }
 });
