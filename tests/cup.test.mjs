@@ -157,7 +157,7 @@ test('Friday lock, commissioner override, and no changes to sealed cards',async(
 
  const script=read('docs/app.js'), html=read('docs/index.html');
  const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','cup.js','league.js','app.js']);
+ assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','cup.js','league.js','odds.js','app.js']);
   assert.equal(read('index.html').replaceAll('"docs/','"'),html);
 async function open(invite="",saved={},mail=null){
   const nodes={};
@@ -166,7 +166,7 @@ async function open(invite="",saved={},mail=null){
     getBoundingClientRect:()=>({top:0}),querySelectorAll:()=>[node('a'),node('b')],
     querySelector:()=>null,showModal(){this.open=true},close(){this.open=false}};
   }
-  const cx=vm.createContext({URLSearchParams,AbortSignal,TextEncoder,crypto,Intl,
+  const cx=vm.createContext({atob,URLSearchParams,AbortSignal,TextEncoder,crypto,Intl,
    location:{hash:invite?'#invite='+invite:'',origin:'https://host.test',pathname:'/pool/'},
    history:{replaceState(a,b,url){cx.location.hash='#'+url.split('#').at(-1)}},
    FormData:class {constructor(form){return Object.entries(form.values||{})}},document:{querySelector:node,addEventListener(){}},
@@ -195,7 +195,7 @@ async function open(invite="",saved={},mail=null){
    }});
   const run=s=>vm.runInContext(s,cx);
   run('const SUPABASE_URL="https://test.supabase.co",SUPABASE_PUBLISHABLE_KEY="sb_publishable_test";');
-  run(season);run(read('docs/history.js'));run(read('docs/cup.js'));run(read('docs/league.js'));await run(script);
+  run(season);run(read('docs/history.js'));run(read('docs/cup.js'));run(read('docs/league.js'));run(read('docs/odds.js'));await run(script);
   assert.ok(run('connected'));return run;
  }
 test('the static frontend submits via the Supabase RPC and retrieves the same locked receipt',async()=>{

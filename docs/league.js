@@ -103,33 +103,36 @@ function sharingForm(current){
  <select id="leagueMode" name="leagueMode" required>
  ${[['','Choose how to share…'],['number','Picks under an entry number'],['name','Picks with my display name'],['private','Keep my picks private']].map(([v,l])=>`<option value="${v}" ${!v?'disabled':''} ${current===v?'selected':''}>${l}</option>`).join('')}
  </select></label>
- <p class="space">After entries close, players who submitted can see shared picks and title totals. Numbers hide your name, but others may recognize your picks. The commissioner sees all submitted cards. Change sharing later in My profile.</p>`;
+ <p class="space">After entries close, players who submitted can see shared picks, title totals and win chances. Numbers hide your name, but others may recognize your picks. The commissioner sees all submitted cards. Change sharing later in My profile.</p>`;
 }
 function leagueAccess(panel,source){
  return `data-league="${panel}" data-source="${source}"`;
 }
 function leagueButtons(source,active=''){
  return `<div class="tabs league-tabs">${source==='admin'?'<button data-action="admin">Dashboard</button>':'<button data-page="standings" '+(!active?'class="on" aria-current="page"':'')+'>Standings</button>'}
- ${['sheet','whatif'].map((p,i)=>`<button ${leagueAccess(p,source)} ${p===active?'class="on" aria-current="page"':''}>${i?'Scenarios':'Master sheet'}</button>`).join('')}</div>`;
+ ${['sheet','odds','whatif'].map((p,i)=>`<button ${leagueAccess(p,source)} ${p===active?'class="on" aria-current="page"':''}>${['Master sheet','Win chances','Scenarios'][i]}</button>`).join('')}</div>`;
 }
 function leagueIntro(){
  const available=API&&publicData.leagueAvailable&&sealed&&!excluded&&closed();
  return leagueButtons('player')+(available?'':`<div class="league-help">
- <span>Open your submitted card after entries close to see shared picks and try scenarios.</span>
+ <span>Open your submitted card after entries close to see your win chance, compare shared picks and try scenarios.</span>
  <button class="txtlink" ${leagueAccess('sheet','demo')}>Try a sample league ${icon('right',14)}</button></div>`);
 }
 function leagueAdmin(d){
  return `<div class="panel league-admin"><div class="between"><h2>League picks</h2><span class="tag">Commissioner only</span></div>
  <p class="space">See all active submissions as they arrive. Scenarios never change results. As a player, consider sealing your own card before looking.</p>
- <div class="flex space"><button class="solid" ${leagueAccess('sheet','admin')}>Master sheet</button><button class="outline" ${leagueAccess('whatif','admin')}>Scenarios</button></div>
- ${d.leagueAvailable?'<p class="space muted">Players see shared cards only, after entries close.</p>':'<p class="space muted">To enable player sharing, run the latest <a href="https://github.com/brandonlines/Heembrock-Cup/blob/main/supabase/setup.sql" target="_blank" rel="noreferrer">setup.sql</a> in Supabase.</p>'}</div>`;
+ <div class="flex space"><button class="solid" ${leagueAccess('sheet','admin')}>Master sheet</button><button class="outline" ${leagueAccess('odds','admin')}>Win chances</button><button class="outline" ${leagueAccess('whatif','admin')}>Scenarios</button></div>
+ ${d.forecast!==undefined?'<p class="space muted">Players see shared cards only, after entries close.</p>':'<p class="space muted">To enable full-field player forecasts, run the latest <a href="https://github.com/brandonlines/Heembrock-Cup/blob/main/supabase/setup.sql" target="_blank" rel="noreferrer">setup.sql</a> in Supabase.</p>'}</div>`;
 }
 function leagueAdminData(d){
- const rows=d.entries.filter(e=>!e.excluded).map((e,i)=>({
+ const active=d.entries.filter(e=>!e.excluded);
+ const rows=active.map((e,i)=>({
   num:i+1,name:e.profile?.name||e.label,mine:e.label===myLabel,
   tie:e.tie,picks:e.picks,sharing:e.leagueMode||'private'
  }));
- return {field:rows.length,rows,winners:d.settings.winners,total:d.settings.total};
+ const forecast=d.forecast===undefined?undefined:{...d.forecast,counts:
+  Object.fromEntries(active.map((e,i)=>[i+1,d.forecast.counts?.[e.id]]))};
+ return {field:rows.length,rows,winners:d.settings.winners,total:d.settings.total,forecast};
 }
 async function openLeague(panel,source){
  if(league&&league.source===source&&section==='league'){
@@ -174,10 +177,16 @@ async function refreshLeague(background=false){
   const data=admin?leagueAdminData(r):r;
   const same=JSON.stringify(data.rows)===JSON.stringify(prev.rows);
   const updated=JSON.stringify(data.winners)!==JSON.stringify(prev.winners)||data.total!==prev.total;
-  if(!updated&&same&&data.field===prev.field){if(!background)toast('Up to date');return}
+  if(!updated&&same&&data.field===prev.field){
+   if(JSON.stringify(data.forecast)!==JSON.stringify(prev.forecast)){
+    prev.forecast=data.forecast;
+    if(prev.panel==='odds')render();
+   }else if(!background)toast('Up to date');
+   return;
+  }
   if(!same)prev.focus=data.rows.find(e=>e.mine)?.num||data.rows[0]?.num;
-  Object.assign(prev,data);
-  resetTrial();render();toast('New league data loaded. Scenarios reset.');
+  Object.assign(prev,data,{localOdds:null});
+  resetTrial();render();toast('League updated. Scenarios reset.');
  }catch(e){
   if(league!==prev||prev.sequence!==sequence)return;
   if(admin)logout();else go('standings');
@@ -194,22 +203,23 @@ function rowName(e){
 function leaguePage(){
  const l=league;
  if(!l||l.source==='admin'&&!adminKey)return go('standings');
- const demo=l.source==='demo',admin=l.source==='admin',sheet=l.panel==='sheet';
+ const demo=l.source==='demo',admin=l.source==='admin',sheet=l.panel==='sheet',odds=l.panel==='odds';
  const actual=poolLeague.rank(l.rows,l.winners,l.total),partial=l.field>l.rows.length;
  const hidden=l.field-l.rows.length;
  const mode=admin?'Commissioner view':demo?'Fictional sample':'Players only';
  main.innerHTML=`<section class="section league">
- <div class="between"><h1>${sheet?'Master sheet':'Scenarios'}</h1>${demo?'<button class="outline" data-page="standings">Exit sample</button>':'<button class="outline" data-action="leagueRefresh">Refresh</button>'}</div>
+ <div class="between"><h1>${sheet?'Master sheet':odds?'Win chances':'Scenarios'}</h1>${demo?'<button class="outline" data-page="standings">Exit sample</button>':'<button class="outline" data-action="leagueRefresh">Refresh</button>'}</div>
  <p class="league-caption"><span class="status ${demo?'neutral':''}">${mode}</span> ${l.rows.length} of ${l.field} entries shown · ${Object.keys(l.winners).filter(i=>i!=='1').length} of 47 picks settled${demo?'':' · Updates every minute'}</p>
  ${leagueButtons(l.source,l.panel)}
  ${demo?'<div class="league-note">Sample entries and results only. This example never changes your picks or the live pool.</div>':''}
- ${partial?'<div class="league-note warn"><b>Partial league.</b> '+hidden+(hidden===1?' private entry is':' private entries are')+' hidden. Ranks and paths below cover the displayed entries only. Check Standings for your actual place.</div>':''}
+ ${partial&&odds?'<div class="league-note">The forecast includes every active entry. Private rivals affect your chances and stay hidden in the table.</div>':''}
+ ${partial&&!odds?'<div class="league-note warn"><b>Partial league.</b> '+hidden+(hidden===1?' private entry is':' private entries are')+' hidden. Ranks and paths below cover the displayed entries only. Check Standings for your actual place.</div>':''}
  ${admin?'<div class="league-note">Includes private submissions. Keep this view and its exports private. New entries can change the standings.</div>':''}
  ${actual.length?`<div class="league-controls">
  <label>Track player<select id="leagueFocus">${l.rows.map(e=>`<option value="${e.num}" ${e.num===l.focus?'selected':''}>${esc(rowName(e))}</option>`).join('')}</select></label>
  ${sheet?`<label>Games<select id="leagueScope">${[['all','All 48 games'],['cfp','Playoff only'],['open','Undecided games'],['split','Different picks']].map(([v,t])=>`<option value="${v}" ${l.scope===v?'selected':''}>${t}</option>`).join('')}</select></label>
- ${admin?'<button class="outline" data-action="leagueCSV">'+icon('file',16)+' Picks CSV</button>':''}`:'<button class="outline" data-action="resetTrial">Reset scenario</button>'}
- </div>${sheet?masterSheet(actual):scenarioPage(actual)}`:`<div class="panel empty"><h2>No submitted cards yet</h2><p>Active entries appear when the server accepts them.</p><button class="outline space" ${leagueAccess(l.panel,'demo')}>Try a sample league</button></div>`}
+ ${admin?'<button class="outline" data-action="leagueCSV">'+icon('file',16)+' Picks CSV</button>':''}`:odds?'':'<button class="outline" data-action="resetTrial">Reset scenario</button>'}
+ </div>${sheet?masterSheet(actual):odds?winPage(actual):scenarioPage(actual)}`:`<div class="panel empty"><h2>No submitted cards yet</h2><p>Active entries appear when the server accepts them.</p><button class="outline space" ${leagueAccess(l.panel,'demo')}>Try a sample league</button></div>`}
  </section>`;
 }
 function gameTitle(g){return g.round==='First round'?g.title+' · '+g.city.split(',')[0]:g.title}

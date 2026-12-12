@@ -319,3 +319,48 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--green)}
  .section .league-tabs{width:100%;display:grid;grid-template-columns:repeat(3,1fr);grid-gap:2px}
  .section .league-tabs button{padding:6px 3px;font-size:12px}
 }
+
+/* League-wide finishing probabilities */
+.my-odds{width:100%;margin-top:12px;padding-top:12px;border-top:1px solid #bdd9cb;justify-content:flex-start;flex-wrap:wrap;font-size:13px;color:var(--green)}
+.my-odds span{margin-right:auto;color:var(--pine);font-weight:500}
+.my-odds b{margin-left:6px;font-size:18px}
+.chance-hero{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;border-radius:16px;padding:27px 32px;background:var(--pine);color:#fff;font-variant-numeric:tabular-nums}
+.chance-hero>div{min-width:0}
+.chance-eyebrow{color:#e0eee2;font-size:14px;font-weight:650;overflow-wrap:anywhere}
+.chance-hero strong{display:block;font-size:clamp(36px,4.6vw,60px);letter-spacing:-.045em;line-height:1.2;color:var(--gold);margin:4px 0}
+.chance-hero p,.chance-stats{color:#deebe4;font-size:14px}
+.chance-stats{display:flex}
+.chance-stats div{border-left:1px solid #ffffff4a;padding:6px clamp(16px,3vw,40px)}
+.chance-stats b{display:block;font-size:27px;font-weight:650;color:#fff}
+.chance-details{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;justify-content:space-between;margin:18px 0 12px;font-size:13px}
+.chance-details span:last-child,.chance-foot,.chance-method p{font-size:13px;color:#52665d}
+.chance-table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.chance-table th,.chance-table td{text-align:right;padding:14px 18px;font-size:14px}
+.chance-table th{letter-spacing:0;text-transform:none;color:var(--ink)}
+.chance-table th:first-child{text-align:left;min-width:114px;width:26%}
+.chance-table th:last-child{width:34%;min-width:160px}
+.chance-table thead th{position:sticky;top:0;background:#eef1eb;color:#41594e;font-size:13px;z-index:1}
+.chance-table .followed{background:#ecf7ee;box-shadow:inset 4px 0 var(--gold)}
+.odds-bar{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.odds-bar span{flex:1;min-width:45px;background:#dfe8df;height:9px;border-radius:5px;overflow:hidden}
+.odds-bar i{display:block;background:#137953;height:100%;border-radius:5px}
+.odds-bar b{min-width:62px}
+.chance-foot{margin-top:13px}
+.chance-method{margin-top:18px;background:white;border:1px solid var(--line);border-radius:12px;padding:15px 18px}
+.chance-method summary{cursor:pointer;color:var(--pine);font-weight:650}
+.chance-method p{margin-top:10px}
+@media(max-width:660px){
+ .section .league-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .chance-hero{padding:20px;gap:17px}
+ .chance-stats{width:100%;border-top:1px solid #ffffff4a;padding-top:13px}
+ .chance-stats div{width:50%;padding:0 12px}
+ .chance-stats div:first-child{border-left:none;padding-left:0}
+ .chance-stats b{font-size:21px}
+ .chance-table th,.chance-table td,.chance-table thead th{font-size:11.5px;padding:11px 4px}
+ .chance-table th:first-child{min-width:61px;padding-left:8px;width:30%}
+ .chance-table th:last-child{min-width:60px;width:23%;padding-right:7px}
+ .chance-table td:last-child{padding-right:7px}
+ .odds-bar{display:grid;gap:4px}
+ .odds-bar span{height:5px;min-width:44px;order:2}
+ .odds-bar b{min-width:42px}
+}

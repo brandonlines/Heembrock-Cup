@@ -56,12 +56,13 @@ before(async()=>{
 after(()=>db.close());
 
 test('install is idempotent, off by default and limited to the private worker',async()=>{
- assert.equal((await sql('select * from cron.jobs')).length,2);
+ assert.equal((await sql('select * from cron.jobs')).length,3);
+ assert.equal((await sql("select * from cron.jobs where name='cup-odds-2026'"))[0].job,'select heembrock_private.odds_tick()');
  assert.equal((await admin()).automation.mail,false);
  for(const role of ['anon','authenticated']){
   await db.exec('set role '+role);
   for(const q of ['select heembrock_private.mail_tick()','select heembrock_private.score_tick()',
-   'select * from heembrock_private.delivery','select * from vault.decrypted_secrets']){
+   'select heembrock_private.odds_tick()','select * from heembrock_private.odds_cache','select * from heembrock_private.delivery','select * from vault.decrypted_secrets']){
    await assert.rejects(db.exec(q),/permission denied/);
   }
   await db.exec('reset role');
@@ -164,7 +165,13 @@ test('only unique completed games count, public scores refresh, manual results a
    [gameEvent(2,'Kennesaw State','Utah')],[gameEvent(2,'Kennesaw State','Tulsa',3,3)],[{}]])
    assert.equal(await run(bad),0);
  await status(503);await score();assert.equal((await admin()).automation.status.feedError,true);
+ const oddsJob=(await sql("select job from cron.jobs where name='cup-odds-2026'"))[0].job;
+ await db.exec(oddsJob);
+ assert.equal((await admin()).forecast.n,50000);
  await status(200,{events:[event]});await score();
+ assert.deepEqual((await admin()).forecast,{});
+ await db.exec(oddsJob);
+ assert.equal((await admin()).forecast.n,50000);
  const board=await call('public');
  assert.equal(board.winners[2],'Kennesaw State');
  assert.equal(board.details[2].x,35);
@@ -172,6 +179,7 @@ test('only unique completed games count, public scores refresh, manual results a
  assert.equal(await run([event]),0);
  const publish=async winners=>admin('scores',{winners,version:(await admin()).settings.version,total:null});
  await publish({2:'Tulsa'});assert.equal((await call('public')).details[2],undefined);
+ assert.deepEqual((await admin()).forecast,{});
  await publish({});assert.equal(await run([event]),0);
  assert.ok((await admin()).automation.holds['2']);
 });
