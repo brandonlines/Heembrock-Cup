@@ -1,0 +1,602 @@
+'use strict';
+// Only the public Data API is called. A browser never receives a database credential.
+const API = SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY
+ ? SUPABASE_URL.replace(/\/$/,'')+'/rest/v1/rpc/heembrock' : '';
+const invalidConfig = !!(SUPABASE_URL||SUPABASE_PUBLISHABLE_KEY)&&(
+ !/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(SUPABASE_URL) ||
+ !/^sb_publishable_[a-zA-Z0-9_-]+$/.test(SUPABASE_PUBLISHABLE_KEY));
+const $=s=>document.querySelector(s);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const symbols={
+ user:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0',
+ lock:'M6 10h12a2 2 0 0 1 2 2v8H4v-8a2 2 0 0 1 2-2Zm1 0V7a5 5 0 0 1 10 0v3m-5 4v2',
+ calendar:'M3 6h18v15H3zM7 3v5m10-5v5M3 11h18M7 15h1m3 0h1m3 0h1M7 18h1m3 0h1',
+ down:'m6 9 6 6 6-6',right:'M5 12h14m-6-6 6 6-6 6',check:'m4 12 5 5L20 6',close:'M6 6l12 12M18 6 6 18',
+ cup:'M6 4h12v4q0 7-6 8-6-1-6-8V4Zm0 2H2q0 6 5 6m11-6h4q0 6-5 6m-5 4v4m-4 1h8',
+ ball:'M3 21Q0 1 21 3q2 20-18 18Zm6-6 6-6m-7 4 3 3m-1-5 3 3m-1-5 3 3M4 12l8 8m0-16 8 8',
+ target:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-4 0a5 5 0 1 1-10 0 5 5 0 1 1 10 0Zm-5 0h.01',
+ cloud:'M6 17a5 5 0 1 1 0-10 7 7 0 0 1 13 3 4 4 0 1 1 0 8M8 16l3 3 5-6',
+ clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2',
+ pin:'M19 10q0 5-7 12-7-7-7-12a7 7 0 1 1 14 0Zm-5 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+ list:'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1',
+ file:'M5 3h9l5 5v13H5ZM14 3v6h5M8 13h8M8 17h5'
+};
+function icon(k,n=18){return `<svg width="${n}" height="${n}" viewBox="0 0 24 24" stroke="currentColor" stroke-width="${k==='check'?3:1.85}" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${symbols[k]}"/></svg>`}
+function lettering(){
+ const letters={
+ B:'M0 0H41L51 10V31L44 38L52 46V70L42 80H0ZM17 15V31H34V15ZM17 46V65H35V46Z',
+ O:'M10 0H44L54 10V70L44 80H10L0 70V10ZM18 16V64H36V16Z',
+ W:'M0 0H18L24 51L33 8H48L57 51L63 0H81L67 80H48L40 43L32 80H13Z',
+ L:'M0 0H18V64H46V80H0Z',P:'M0 0H42L52 10V42L42 52H18V80H0ZM18 16V36H34V16Z',
+ I:'M0 0H27V13H22V67H27V80H0V67H5V13H0Z',
+ C:'M10 0H43L53 10V30H35V16H18V64H35V50H53V70L43 80H10L0 70V10Z',
+ K:'M0 0H18V31L36 0H56L32 39L57 80H36L18 48V80H0Z',
+ "'":'M0 0H16V15L6 26H0L5 15H0Z',
+ E:'M0 0H48V16H18V31H44V47H18V64H48V80H0Z',
+ M:'M0 0H20L33 33L46 0H66V80H49V33L36 62H30L17 33V80H0Z'
+ };
+ let x=0;
+ const p=[..."BOWL PICK'EM"].map((c,i)=>{let s=c===' '?'':`<path transform="translate(${x})" d="${letters[c]}"/>`;x+=[52,54,81,46,15,52,27,53,57,16,48,66][i]+6;return s}).join('');
+ return `<svg viewBox="0 0 ${x+8} 83" role="img" aria-label="Bowl Pick’em"><g fill-rule="evenodd" transform="translate(11 1) skewX(-8)" fill="#fff7dc">${p}</g></svg>`;
+}
+// Original team monograms in school colours, in schedule order.
+const colors=`SC 782438 ffffff
+PV 49246d f5bf45
+KS 202121 f7c947
+TU 1246a2 fcc747
+NT 007a48 ffffff
+UB 2057bf ffffff
+FS c5283e ffffff
+SA 102c50 ed3043
+UC 0e2744 ffffff
+FA 12365b ed243c
+A 9c1835 ffffff
+C 222222 ef2939
+IU 931d25 ffffff
+Y 173c75 ffffff
+I 151818 ffc638
+T f97b0a ffffff
+BS 174393 f78538
+TX bb570a ffffff
+TT 1b1c1a e8323b
+U 136541 ff803c
+A 232421 fddd43
+MT 1c569c ffffff
+W 49312c eabb43
+TX 692034 e9c486
+M c82f3c ffffff
+UD 135295 f6c642
+UT 123566 ffd05b
+GS 183352 ffffff
+AS 892047 ffcd53
+W 432372 e0bf77
+JS c32a42 ffffff
+UL b81d35 ffffff
+UT 122b56 f87b36
+AF 22559e ffffff
+S 9a1c2b ffffff
+OS 1f2222 f87738
+LU 183359 f44452
+NM b9263a ffffff
+W 52331c ffc431
+T 157754 ffffff
+LV ca243a ffffff
+SD 201e20 ff384b
+V 1d3453 f68138
+N 552a85 ffffff
+P 124a9a ffc945
+JM 47277a e7c87b
+NC 75acda 132947
+I e35a29 092746
+M 17704d ffffff
+CM 76263c f2c548
+M 881936 ffc54a
+CF 262526 e0b868
+VT 762335 ff8035
+A 2f2c24 f4d89f
+D 103ca1 ffffff
+A 152e53 ef3244
+EC 512771 f0c454
+SC 782433 ffffff
+C ef6123 ffffff
+OS ff7627 141414
+UH c51d32 ffffff
+O 0c5942 f9ec38
+L c22135 ffffff
+AU 182e51 f77948
+PS 213958 ffffff
+K 22489c ffffff
+U c8243a ffffff
+F 1257b1 ff8233
+N d12b37 ffffff
+SM c8243a ffffff
+LA 4384b5 ffd64e
+SC 962331 ffc347
+M 173455 f7565e
+B 105139 ffd151
+M 242527 ffc54a
+ND b69752 0b2d52
+G c32133 ffffff
+WF 211f1c e7ce95
+OU a02032 ffffff
+W c91d38 ffffff
+M 1751a2 ffffff
+LT 19469a ffffff
+O 14513d ffffff
+ND 116045 f9dc3b
+IS a91f36 ffd043
+LS 522581 f7ca47`.split('\n');
+const names=games.flatMap(g=>g.sides).filter(t=>typeof t==='string');
+const kits=new Map(names.map((n,i)=>[n,colors[i].split(' ')]));
+const ranks=new Map(games.flatMap(g=>g.sides.map((t,i)=>[t,g.ranks[i]])));
+function helmet(team){
+ const [letters,c,s]=kits.get(team);
+ return `<svg class="helmet" viewBox="0 0 64 52" aria-hidden="true"><path fill="#1e302e" d="m7 33 6 8 23 5 6-15 11-2-9-9-30 2Z"/>
+ <path fill="#${c}" stroke="#0003" d="M9 39Q-1 32 4 18Q9 2 27 2Q47 1 53 21L53 25 40 26 37 36 38 45 29 46 22 38Z"/>
+ <path fill="#${s}" d="M25 2Q45 2 51 20L46 20Q42 5 25 2Z"/>
+ <path fill="#fff" opacity=".19" d="M6 21Q11 0 35 5Q17 4 6 21Z"/>
+ <text x="22" y="29" fill="#${s}" text-anchor="middle" font-family="Georgia,serif" font-weight="900" font-size="${letters.length>1?15:22}" stroke="#${s}" stroke-width=".45">${letters}</text>
+ <circle cx="30" cy="35" r="3.5" fill="#15211b" stroke="white" stroke-width="1"/>
+ <g stroke="#4c5555" stroke-width="2.6" stroke-linecap="round" fill="none" stroke-linejoin="round"><path d="M40 25 56 30 59 45 52 49 36 41 37 34 59 37M48 29 49 47M38 40 58 43"/></g><rect fill="#e2e3db" x="35" y="30" width="5" height="8" rx="2"/></svg>`;
+}
+const modal=$('#modal'),main=$('#main');
+let section='picks',filter='all',publicData={board:[],winners:{},cutoff:DEADLINE,archive:{}},offset=0,connected=false,offlineError=false,adminKey='',adminData=null,activeYear=2024,scoreDraft={},totalDraft=null;
+let key=new URLSearchParams(location.hash.slice(1)).get('invite')||'';
+let storageID=key?'checking':'practice';
+const storageKey=()=>SEASON+':'+storageID+':'+API;
+let storageOK=true;
+const blank=()=>({name:'',email:'',visible:false});
+function load(){
+ let d={};
+ try{d=JSON.parse(localStorage.getItem(storageKey())||'{}')||{}}catch{storageOK=false}
+ return {profile:{...blank(),...d.profile},picks:d.picks||{},tie:hasTie(d.tie)?d.tie:null,local:d.local||null};
+}
+let card=load(),sealed=null,busy=false;
+const locked=()=>!!sealed||(!API&&!!card.local);
+const now=()=>API?Date.now()+offset:Math.min(Date.now(),Date.parse(DEADLINE)-60000);
+const submittedAt=()=>sealed?.stamp?Date.parse(sealed.stamp):card.local?Date.parse(card.local):now();
+const available=()=>games.filter(g=>openGame(g,submittedAt()));
+const closed=()=>!!API&&(publicData.closed||now()>=Date.parse(publicData.cutoff));
+const resolvedPicks=()=>({...Object.fromEntries(games.filter(g=>!openGame(g,submittedAt())).map(g=>[g.id,publicData.winners[g.id]])),...card.picks});
+const hasBonus=g=>g.id<=3;
+const creditLabel=g=>hasBonus(g)?(publicData.winners[g.id]==='VOID'?'Voided':'+1 bonus'):'Kickoff passed';
+function normalize(){
+ if(locked())return;
+ card.picks=eligibleDraft(card.picks,now(),publicData.winners);
+}
+function conditions(){
+ return available().length+'|'+closed();
+}
+const canPick=()=>!locked()&&!closed();
+const count=()=>Object.keys(card.picks).length;
+const missing=()=>available().filter(g=>!card.picks[g.id]);
+const complete=()=>missing().length===0&&hasTie(card.tie)&&!!card.picks[48];
+const archive=()=>({...ARCHIVE,...publicData.archive});
+const dateText=(d,opts={})=>new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',...opts}).format(new Date(d));
+const dateLong=day=>dateText(day+'T12:00:00-05:00',{weekday:'long',month:'long',day:'numeric'});
+const timeText=t=>((+t.slice(0,2)%12)||12)+t.slice(2)+(+t.slice(0,2)<12?' AM':' PM');
+const cutoffText=()=>dateText(publicData.cutoff,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' ET';
+const stampText=t=>dateText(t,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' ET';
+function persist(){
+ try{localStorage.setItem(storageKey(),JSON.stringify(API&&key?{...card,profile:blank()}:card));storageOK=true}catch{storageOK=false}
+}
+function toast(text){
+ const box=$('#toast');box.textContent=text;box.hidden=false;
+ clearTimeout(toast.timer);toast.timer=setTimeout(()=>box.hidden=true,4000);
+}
+function show(title,html){
+ modal.innerHTML=`<div class="between modalhead"><h2 id="heading">${title}</h2><button class="close" data-action="close" aria-label="Close">${icon('close')}</button></div><div class="body">${html}<div class="alert" role="alert"></div></div>`;
+ if(!modal.open)modal.showModal();modal.scrollTop=0;
+}
+function fail(err){
+ const box=(modal.open?modal:main).querySelector('.alert');
+ if(box){box.textContent=err.message||err;box.scrollIntoView({block:'nearest'})}else toast(err.message||err);
+}
+async function api(action,data={}){
+ if(invalidConfig||!API)throw Error('Check the Supabase project URL and publishable key.');
+ const res=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',
+  headers:{'Content-Type':'application/json',apikey:SUPABASE_PUBLISHABLE_KEY},
+  body:JSON.stringify({payload:{...data,season:SEASON,action}}),signal:AbortSignal.timeout(18000)});
+ const r=await res.json();
+ if(!res.ok||!r||r.error)throw Error(r?.error||'The pool is unavailable. Ask the commissioner to verify setup.');
+ if(action==='public')offset=r.time-Date.now();
+ return r;
+}
+function receive(r){
+ if(r.entry){sealed=r.entry;card={profile:blank(),picks:sealed.picks,tie:sealed.tie}}
+ if('profile' in r)card.profile=r.profile||blank();
+ persist();
+}
+async function sync(){
+ if(invalidConfig){offlineError=true;render();return}
+ if(!API)return;
+ try{
+  publicData=await api('public',{key});offset=publicData.time-Date.now();connected=true;offlineError=false;
+  if(key)receive(await api('me',{key}));
+ }catch(e){connected=false;offlineError=true;toast(e.message)}
+ render();
+}
+function go(page){
+ if(section==='admin'&&page!=='admin'){adminKey='';adminData=null;pendingArchive=null}
+ section=page;modal.close();render();window.scrollTo(0,0)}
+function render(){
+ normalize();
+ $('nav').innerHTML=Object.entries({picks:'Pick sheet',standings:'Standings',history:'History',rules:'Rules'}).map(([id,label])=>`<button data-page="${id}" ${id===section?'class="on" aria-current="page"':''}>${label}</button>`).join('');
+ $('#profile').innerHTML=icon('user',17)+'<span>'+esc(card.profile.name||'My profile')+'</span>';
+ $('#mode').textContent=API?(connected?'Online pool':'Check connection'):'Preview mode';
+ $('#mobile').innerHTML='';
+ if(section==='picks')sheet();
+ if(section==='history')historyPage();
+ if(section==='rules')rulesPage();
+ if(section==='standings')boardPage();
+ if(section==='admin')adminPage();
+}
+function sheet(){
+ const badge=locked()?(sealed?'Entry submitted':'Preview card saved'):closed()?'Entries closed':('Picks lock '+cutoffText());
+ main.innerHTML=`<section class="hero"><div class="heroText"><div class="kicker">2026–27 College Football</div><h1>${lettering()}</h1><p>48 games. Straight-up picks. Early bonuses.</p><div class="deadline">${icon('lock',16)}${badge}${!API?'<span class="previewTag">Preview</span>':''}</div></div></section>
+ ${offlineError?'<div class="callout warn under">Could not verify this card. Check your invitation and connection. <button data-action="retry">Retry</button></div>':''}
+ <div class="layout"><section><div class="toolbar"><div id="filters" class="tabs"></div>
+ <label class="jump">${icon('calendar',17)}<span>Jump to date</span>${icon('down',14)}
+ <select aria-label="Jump to date" id="day"><option value="">Jump to date</option>${[...new Set(games.map(g=>g.day))].map(d=>`<option value="${d}">${dateLong(d)}</option>`).join('')}<option value="tie">Tiebreaker</option></select></label></div>
+ <div id="games"></div></section><aside><div class="panel" id="progress"></div>
+ ${!API?`<div class="callout"><b>Preview mode</b><p>Try the full pick sheet on this device. Online entries are off. <button class="txtlink" data-action="setup">How to go live</button></p></div>`:!key?`<div class="callout"><b>Playing in the Cup?</b><p>Open your private invite to submit. You can make picks here first.</p><button class="minor" data-action="link">Use invitation ${icon('right',15)}</button></div>`:''}
+ </aside></div>`;
+ refreshList();
+}
+function progress(){
+ const n=count(),pending=available(),total=pending.length,b=pending.filter(g=>!g.round&&card.picks[g.id]).length;
+ const bowl=pending.filter(g=>!g.round).length;
+ const percent=total?Math.round(n/total*100):0;
+ const title=locked()?(sealed?'Submitted':'Saved locally'):closed()?'Closed':'Draft';
+ const action=locked()?(sealed?'View receipt':'View saved card'):'Review picks';
+ const bar=`<div class="track" role="progressbar" aria-label="Picks completed" aria-valuenow="${n}" aria-valuemin="0" aria-valuemax="${total}"><div style="width:${percent}%"></div></div>`;
+ $('#progress').innerHTML=`<div class="between"><h2>Your entry</h2><span class="status ${locked()?'':'neutral'}">${title}</span></div>
+ <div class="nums"><strong>${n}</strong> / ${total} picked <em>${percent}%</em></div>${bar}
+ <div class="sep"></div>
+ ${[['ball','Bowl games',b+' / '+bowl,'bowls'],['cup','CFP games',(n-b)+' / '+(total-bowl),'playoff'],['target','Tiebreaker',hasTie(card.tie)?card.tie+' pts':'Add total','tie'],['user','Profile',card.profile.name?'Edit':'Optional','profile']].map(([sym,name,state,act])=>`<button class="task" data-action="${act}"><span class="line">${icon(sym,18)}${name}</span><b class="row">${state}${['Add total','Optional'].includes(state)?icon('right',15):''}</b></button>`).join('')}
+ <button class="solid cta wide" data-action="review">${action} ${icon('right',19)}</button>
+ <div class="note">${icon(locked()?'lock':'cloud',16)}${sealed?'Sealed by the commissioner’s server':!storageOK?'Storage unavailable. Keep this tab open.':locked()?'Saved on this device only':'Draft autosaves on this device'}</div>`;
+ $('#mobile').innerHTML=`<div style="flex:1"><b>${n} / ${total}</b> <span class="muted">${locked()?title:'picked'}</span>${bar}</div><button class="solid" data-action="review">${action}${icon('right',16)}</button>`;
+}
+function matchup(g){
+ const resolved=resolvedPicks(),options=sides(g,resolved),blocked=options.includes(null),need=g.sides.find(x=>typeof x==='number'&&!resolved[x]);
+ const eligible=openGame(g,submittedAt());
+ const result=publicData.winners[g.id];
+ const earned=points(g,submittedAt(),card.picks[g.id],result);
+ const bonus=hasBonus(g)&&result!=='VOID';
+ const status=bonus?(g.id===1?'1 bonus point':eligible?'Up to 2 points':'1 bonus point'):!eligible?'Closed':'';
+ const explanation=bonus?(g.id===1?'Every on-time entry earns one point. No pick needed.':eligible?'One point guaranteed. A correct pick submitted before kickoff earns two.':'Your on-time entry earns one point. The extra point closed at kickoff.'):'';
+
+ const opts=options.map((team,j)=>{
+  const t=team||'Winner of game '+g.sides[j],chosen=!!team&&card.picks[g.id]===team;
+
+  return `<button class="team ${!eligible?'past':''} ${!team?'tbd':''} ${chosen?'chosen':''}" aria-pressed="${chosen}" data-pick="${g.id}" data-side="${j}" ${blocked||!canPick()||!eligible?'disabled':''}>${team?helmet(team):icon('lock',17)}<span>${ranks.get(t)?'<small>#'+ranks.get(t)+'</small>':''}${esc(t)}</span>${team&&eligible?`<span class="radio">${chosen?icon('check',14):''}</span>`:''}</button>`;
+ });
+ return `<article class="game" id="g${g.id}" aria-label="Game ${g.id}, ${esc(g.title)}"><div class="between"><div class="gtitle">${icon('cup',17)}${esc(g.title)}${status?`<span class="${bonus?'tag':'status neutral'}">${status}</span>`:''}${g.round?`<span class="cfp">${g.round==='First round'?'CFP':g.round}</span>`:''}</div>
+ <div class="gmeta">${timeText(g.time)} ET<i></i>${esc(g.tv||'TV TBD')}<i></i>${esc(g.city)}</div></div><div class="match">${opts.join('<span class="vs">VS</span>')}</div>
+ ${explanation?`<div class="bonus-note">${icon('target',15)}<span>${explanation}</span></div>`:''}
+ ${blocked&&eligible?`<button class="minor"  data-jump="${need}">Pick game ${need} first ${icon('right',15)}</button>`:''}
+ ${publicData.winners[g.id]?`<div class="muted space">${publicData.winners[g.id]==='VOID'?'Game voided':'Winner · '+esc(publicData.winners[g.id])}${sealed?' · '+earned+' pt'+(earned===1?'':'s'):''}</div>`:''}</article>`;
+}
+function refreshList(){
+ const list=games.filter(g=>filter==='all'||(filter==='playoff'&&g.round)||(filter==='left'&&openGame(g,submittedAt())&&!card.picks[g.id]));
+ $('#filters').innerHTML=[['all','All games',48],['left','Unpicked',missing().length],['playoff','CFP',11]].map(([f,label,n])=>`<button data-filter="${f}" aria-pressed="${f===filter}" class="${f===filter?'on':''}">${label}<b>${n}</b></button>`).join('');
+ let last='';
+ $('#games').innerHTML=list.map(g=>{
+  const n=list.filter(x=>x.day===g.day).length;
+  const heading=last!==g.day?`<div class="date" id="day${g.day}"><h2>${dateLong(g.day)}</h2><span>${n} game${n>1?'s':''}</span></div>`:'';
+  last=g.day;return heading+matchup(g);
+ }).join('')+(!list.length?'<div class="empty space"><h3>All available games picked</h3><button class="txtlink" data-action="review">Review your entry</button></div>':'')+`<div class="panel under" id="tie"><h3>Championship tiebreaker</h3><p class="space">Predict the combined final score of both teams, including overtime. Closest wins.</p><button class="outline space" data-action="tie">${hasTie(card.tie)?card.tie+' points'+(canPick()?' · Edit':''):'Add total points'}</button><button class="solid wide space" data-action="review">${locked()?'View card':'Review picks'} ${icon('right',17)}</button></div>`;
+ progress();
+}
+function jump(id){
+ modal.close();filter='all';if(section!=='picks'){section='picks';render()}else refreshList();
+ const el=$('#'+id);el?.scrollIntoView({block:'center'});el?.querySelector('button:not([disabled])')?.focus({preventScroll:true});
+}
+function pick(id,j){
+ if(!canPick())return;
+ const g=games[id-1],opts=sides(g,resolvedPicks()),t=opts[j];if(!openGame(g,now())||!t||opts.includes(null))return;
+ const previous=count(),wasPicked=!!card.picks[id],removed=card.picks[id]===t,el=$('#g'+id),top=el.getBoundingClientRect().top;
+ card.picks=eligibleDraft({...card.picks,[id]:removed?null:t},now(),publicData.winners);persist();refreshList();
+ const reset=previous+(removed?-1:wasPicked?0:1)-count();
+ if(reset>0&&g.round&&!removed)toast('Playoff path changed. Check your remaining picks.');
+ if(removed&&reset>0)toast('Dependent playoff picks cleared.');
+ const updated=$('#g'+id);
+ if(updated){window.scrollBy(0,updated.getBoundingClientRect().top-top);updated.querySelectorAll('.team')[j].focus({preventScroll:true})}
+}
+
+function profileForm(){
+ if(API&&!key)return show('My profile','<p>Open your private invitation to add, edit or delete a profile. You can submit as a guest using just the invitation.</p><button class="solid wide space" data-action="link">Use invitation</button>');
+ show('My profile',`<form id="identity"><p>Profiles are optional. You can enter with just a private invitation. The commissioner can see your saved name and email.</p>
+ <label class="field">Display name<input name="name" maxlength="36" required autocomplete="nickname" placeholder="First name or nickname" value="${esc(card.profile.name)}"></label>
+ <label class="field">Email (optional)<input name="email" type="email" maxlength="160" autocomplete="email" placeholder="For pool updates" value="${esc(card.profile.email)}"></label>
+ <label class="line space"><input type="checkbox" name="visible" ${card.profile.visible?'checked':''}>Show my display name and score in public standings</label>
+ <p class="space">Leave this off to keep your entry private. You can change this later. Historical tables use initials only.</p>
+ <div class="muted space">${API&&key?'Your private invitation is your sign-in link. Keep it safe.':'This practice profile stays on this device. Nothing is posted online.'}</div>
+ <button class="solid wide space">Save profile</button></form>${card.profile.name?'<button class="quiet wide" style="color:#9c2e15" data-action="deletePrompt">Delete profile</button>':''}`);
+}
+function tieForm(){
+ show('Championship tiebreaker',`<p>How many points will both teams score in the national championship, including overtime? A 31–24 finish totals 55.</p>
+ <form id="tiebreak"><label class="field">Combined points<input autofocus type="number" min="0" max="300" step="1" name="points" inputmode="numeric" placeholder="e.g. 55" value="${card.tie??''}" required ${!canPick()?'disabled':''}></label>
+ ${canPick()?'<button class="solid wide space">Save tiebreaker</button>':''}</form>`);
+}
+function linkForm(){
+ show('Use your invitation',`<p>Paste the link sent by your commissioner. Keep it private. Anyone with the link can access this entry.</p>
+ <form id="linkform"><label class="field">Private invitation<input name="link" type="text" required autocomplete="off" spellcheck="false"></label>
+ <button class="solid wide space">Open my card</button></form>`);
+}
+function review(){
+ normalize();const left=missing(),done=locked(),preview=!API;
+ let top=sealed?`<div class="callout"><b>Entry submitted</b><p>${stampText(sealed.stamp)}<br>Receipt ${esc(sealed.receipt)}</p></div>`:done?'<div class="callout warn"><b>Practice card only</b><p>This card is saved on this device. No entry was sent to the pool.</p></div>':`<p>${count()} of ${available().length} picks made. ${left.length?'Select an unfinished game to go to it.':'Check your picks below.'}</p>`;
+ const primary=left.length?'next':!hasTie(card.tie)?'tie':API&&!key?'link':'confirm';
+ const labels={profile:'Set up profile',next:'Next unpicked game',tie:'Add tiebreaker',link:'Use private invite',confirm:preview?'Save practice card':'Continue to submit'};
+ show(sealed?'Entry receipt':done?'My practice card':'Review picks',`${top}
+ <button class="reviewRow space" data-action="profile"><span>Player</span><b>${esc(card.profile.name||'Guest · Private')}</b></button>
+ <button class="reviewRow" data-action="tie"><span>Title game total</span><b>${hasTie(card.tie)?card.tie+' points':'Add tiebreaker'}</b></button>
+ ${games.map(g=>`<button ${done||!openGame(g,submittedAt())?'disabled':''} class="reviewRow" data-jump="${g.id}"><span>${g.id}. ${esc(g.title)}${g.round==='First round'?' · '+esc(g.city.split(',')[0]):''}</span><b style="${card.picks[g.id]?'':'color:#a4520a'}">${esc(card.picks[g.id]||(openGame(g,submittedAt())?'Pick winner':creditLabel(g)))}</b></button>`).join('')}
+ <div class="stickybar">
+ ${done?'':preview?'<div class="muted">Preview only. Download your picks to share manually.</div>':''}
+ ${!done?`<button class="solid wide" data-action="${primary}" ${closed()?'disabled':''}>${closed()?'Entries closed':labels[primary]} ${icon('right',16)}</button>`:''}
+ <div class="flex"><button class="quiet" data-action="download">Download CSV</button>
+ ${done&&preview?'<button class="quiet" data-action="reset">New practice card</button>':''}</div></div>`);
+}
+function confirmCard(){
+ if(!complete()||locked()||closed())return review();
+ show(API?'Submit your entry?':'Save a practice card?',`<div class="callout"><b>${esc(card.profile.name||'Guest')} · ${count()} picks</b><p>Champion · ${esc(card.picks[48])}<br>Tiebreaker · ${card.tie} points</p></div>
+ <p class="space">${API?'Your picks and tiebreaker become final as soon as the server accepts them. You cannot edit or resubmit.':'Online collection is off. This will lock a practice copy in this browser only. You can download the CSV and send it to your commissioner yourself.'}</p>
+ <button class="solid wide space" data-action="seal">${icon('lock',16)}${API?'Submit and lock picks':'Save on this device'}</button><button class="quiet wide" data-action="review">Back to review</button>`);
+}
+async function seal(){
+ const before=count();normalize();
+ if(before!==count()){render();review();return}
+ if(!complete()||locked()||closed())return review();
+ if(API){
+  if(!connected||!key)throw Error('Reconnect with your private invitation and review again.');
+  let r;
+  try{r=await api('submit',{key,picks:card.picks,tie:card.tie})}
+  catch(e){
+   try{
+    const current=await api('me',{key});
+    if(current.entry){receive(current);render();review();return}
+   }catch{}
+   throw e;
+  }
+  if(!r.entry)throw Error('Receipt unavailable. Reopen your link to check the entry.');
+  receive(r);
+ }else{card.local=new Date(now()).toISOString();persist()}
+ render();review();
+}
+function csvCell(v){
+ let s=String(v??'');if(/^\s*[=+@-]/.test(s))s="'"+s;
+ return '"'+s.replaceAll('"','""')+'"';
+}
+function download(rows,file){
+ const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8;'}));
+ const a=document.createElement('a');a.href=url;a.download=file+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+function cardCSV(){
+ download([['Season','Player','Status','Receipt','Saved UTC','Tiebreaker','Game','Date ET','Time ET','Bowl','Team 1','Team 2','Pick'],...games.map(g=>[SEASON,card.profile.name,sealed?'Submitted':card.local?'Practice':'Draft',sealed?.receipt,sealed?.stamp||card.local,card.tie,g.id,g.day,timeText(g.time),g.title,...sides(g,card.picks),card.picks[g.id]])],'Heembrock-Cup-'+(sealed?'receipt':card.local?'practice':'draft'));
+}
+function privateCSV(){
+ download([['Display name or card ID','Private email','Stamp UTC','Receipt','Title game total','Current points','Saturday points','Tuesday 5:30 points','Tuesday 9:00 points',...games.map(g=>g.id+' '+g.title)],...adminData.entries.map(e=>[e.profile?.name||e.label,e.profile?.email||'',e.stamp,e.receipt,e.tie,e.points,...games.slice(0,3).map(g=>points(g,Date.parse(e.stamp),e.picks[g.id],adminData.settings.winners[g.id])),...games.map(g=>e.picks[g.id])])],'Heembrock-Cup-private-entries');
+}
+function table(data,showGap=false){
+ return `<div class="tablebox"><table><thead><tr><th>Place</th><th>Player</th>${showGap?'<th>Points off</th>':''}<th>Points</th></tr></thead><tbody>${data.map(r=>`<tr class="${r.rank===1?'leader':''}"><td>${r.rank}</td><td>${esc(r.name)}</td>${showGap?'<td>'+r.gap+'</td>':''}<td>${r.points}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function boardPage(){
+ const {board,winners,total}=publicData,n=Object.values(winners).filter(t=>t!=='VOID').length;
+ main.innerHTML=`<section class="section"><div class="between"><h1>Standings</h1>${API?'<button class="outline" data-action="retry">Refresh</button>':''}</div>
+ <p>2026–27 season &nbsp; / &nbsp; ${n} games scored</p><p class="muted space">Only players who opt in are listed. Places include private entries.</p>
+ ${publicData.mine?`<div class="callout space"><b>Your place · ${publicData.mine.rank} of ${publicData.mine.field}</b><p>${publicData.mine.points} points${publicData.mine.gap===null?'':' · '+publicData.mine.gap+' away from the final total'} · ${card.profile.visible?'Listed publicly':'Private entry'}</p></div>`:''}
+ <div class="panel">${!API||!board.length?`<div class="empty">${icon('cup',34)}<h3>${API?(offlineError?'Standings unavailable':'No public entries yet'):'No live standings in preview'}</h3><p>${API?'Players who opt in will appear here after submitting.':'See who led the field in past seasons.'}</p><button class="outline space" data-page="history">View Cup history</button></div>`:`<div class="between"><h2>${board.length} ${board.length===1?'entry':'entries'}</h2><span class="status">${n?'Scoring':'Awaiting results'}</span></div>${table(board,hasTie(total))}`}</div>
+ ${Object.keys(winners).length?`<div class="panel"><h2>Game results</h2>${games.filter(g=>winners[g.id]).map(g=>`<div class="reviewRow"><span>${g.id}. ${esc(g.title)}</span><b>${esc(winners[g.id])}</b></div>`).join('')}</div>`:''}</section>`;
+}
+function historyPage(){
+ const all=archive(),season=all[activeYear],cfp=['Ohio State','Alabama','Clemson','Alabama','Clemson','LSU','Alabama','Georgia','Georgia','Michigan','Ohio State','Indiana'];
+ let prev,place;
+ const data=season?.rows.map(([name,points],i)=>{if(points!==prev)place=i+1;prev=points;return {name,points,rank:place}});
+ main.innerHTML=`<section class="section"><h1>Cup history</h1><p>James Heembrock Cup standings by season</p>
+ <div class="tabs">${[...Object.keys(all).reverse(),'CFP'].map(y=>`<button data-year="${y}" class="${String(activeYear)===y?'on':''}">${y==='CFP'?'CFP champions':y}</button>`).join('')}</div>
+ ${data?`<div class="panel"><div class="between"><h2>${activeYear} Cup standings</h2><span class="${season.final?'status':'tag'}">${season.final?'Final':'Provisional'}</span></div><p class="space">${data.length} entries${season.final?'':(+activeYear===2024&&!publicData.archive?.[2024]?' · Update 5 excludes the national championship result.':' · Results are incomplete.')}</p>${table(data)}</div>`:`<div class="panel"><h2>College Football Playoff champions</h2><p class="space">National titles by football season</p>${cfp.map((name,i)=>`<div class="reviewRow"><span>${2014+i}</span><b>${name}</b></div>`).reverse().join('')}</div>`}</section>`;
+}
+
+function rulesPage(){
+ const rules=[
+ ['How do I enter?',`Pick the winner of every game still open. The Celebration Bowl awards an automatic bonus. Tap a selected team again to clear it. Draft picks stay in this browser. Add a tiebreaker, then review your card. ${API?'Use your invitation to submit. Only an entry with a server receipt counts.':'Preview mode only saves a practice card on this device. A CSV download does not submit your entry.'}`],
+ ['When do picks lock?',`The final deadline is ${cutoffText()}. A game closes at its own kickoff, even if you saved a draft earlier. A submitted card is final immediately. The commissioner can close entries early or change the deadline for everyone. Already submitted cards stay sealed. All game times use Eastern time.`],
+ ['How does the playoff work?','Pick the four first-round winners to fill the quarterfinals. The Rose and Peach winners meet in the Orange Bowl. The Cotton and Fiesta winners meet in the Sugar Bowl. Pick the two semifinal winners and your national champion before submitting. Changing an earlier pick clears later picks that are no longer possible.'],
+ ['How do I score?', 'The Saturday Celebration Bowl awards one point to every on-time entry. Each Tuesday game guarantees one point to on-time entries and pays two for a correct pick submitted before its own kickoff. All other games, including the 11 playoff games, pay one point for a correct pick submitted before kickoff. Later entries receive no points for missed regular games. There are no spreads or confidence weights. A later playoff pick still scores if that team wins the corresponding game against a different opponent. Voided games earn no points.'],
+ ['What breaks a tie?', 'The closest prediction of the championship’s combined points, including overtime, wins the tie. Over and under count equally. Exact ties share the same place.'],
+ ['Who can see my entry?', 'Profiles are optional. Only you and the commissioner have access to your picks and optional email. To appear on the public board, opt in under My profile. You can edit, opt out or delete your profile even after submitting. Deletion removes the active profile, leaving a private numbered card for scoring. It cannot erase earlier exports or backups. Keep your link private. Anyone with it can access your card and change your profile.'],
+ ['What is saved on this device?', 'Drafts and practice profiles are saved in this browser when available. A private link retrieves your submitted card from another device. Keep the link to reopen your card. If you lose it, the commissioner can issue a replacement. Avoid shared browsers.'],
+ ['Where do the games and results come from?', 'The commissioner supplies the schedule and posts winners. The Cup archive uses the available initials, so different players may have the same initials. College football national champions are listed separately.']
+ ];
+ main.innerHTML=`<section class="section"><h1>Pool rules</h1><p>2026–27 James Heembrock Cup</p><div class="panel">${rules.map(([q,a],i)=>`<details ${i<3?'open':''}><summary>${q}</summary><p>${a}</p></details>`).join('')}<div class="flex space"><a href="https://collegefootballplayoff.com/sports/2026/8/9/bracket" target="_blank" rel="noreferrer">CFP bracket</a> <a href="https://bowlseason.com/sports/bowl/schedule/" target="_blank" rel="noreferrer">Bowl schedule</a></div></div><button class="solid space" data-page="picks">Go to pick sheet</button></section>`;
+}
+function setup(){
+ if(API)return show('Online pool',`<p>${connected?'You are connected to the live pool. Open the private invitation from your commissioner to sign in.':'The connection could not be verified. Check your invitation or contact the commissioner.'}</p><button class="solid wide space" data-action="link">Use invitation</button>`);
+ show('Preview mode',`<p>You can make picks, save a practice card and download a CSV. This page is not connected to a shared entry database.</p><div class="callout space"><b>For the commissioner</b><p>Follow the project README to connect Supabase. Run the SQL setup and enter the public project settings in docs/config.js. Invitations, locked submissions, score updates and CSV export become available once connected.</p></div><button class="solid wide space" data-action="close">Back to the Cup</button>`);
+}
+function adminLogin(){
+ if(!API)return setup();
+ if(key)return show('Commissioner','<p>Open the main pool page without the personal invitation to manage the competition.</p><button class="solid wide space" data-action="home">Open main pool</button>');
+ if(adminKey&&adminData)return go('admin');
+ show('Commissioner',`<form id="login"><label class="field">Commissioner key<input type="password" name="secret" autocomplete="off" required></label><button class="solid wide space">Sign in</button></form>`);
+}
+async function manage(action='manage',body={}){
+ const data=await api(action,{...body,key:adminKey});
+ adminData=data;scoreDraft={...data.settings.winners};totalDraft=data.settings.total;
+ if(section!=='admin')go('admin');else adminPage();
+ if(data.invite){
+  const url=location.href.split('#')[0]+'#invite='+data.invite;
+  show('Private invitation',`<p>Send this link to one player only. It opens their card on any device. This is the only time the link will be shown.</p><label class="field">${esc(data.invites.find(i=>i.id===body.id)?.label||data.invites.at(-1).label)}<textarea readonly id="secretLink" rows="4">${esc(url)}</textarea></label><button class="solid wide space" data-action="copy">Copy link</button>`);
+  delete data.invite;
+ }else if(action!=='manage')toast('Saved');
+ if(['archive','settings','scores'].includes(action))publicData=await api('public',{key});
+}
+function adminPage(){
+ const d=adminData,s=d.settings;
+ const dt=dateText(s.cutoff,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).match(/\d+/g);
+ const [month,day,year,hour,min]=dt;
+ main.innerHTML=`<section class="section"><div class="between"><h1>Commissioner</h1><button class="outline" data-action="logout">Sign out</button></div>
+ <div class="alert" role="alert"></div>
+ <div class="panel"><div class="between"><h2>${d.entries.length} of ${d.invites.length} cards submitted</h2><button class="txtlink" data-action="reloadAdmin">Refresh</button></div>
+ <div class="flex space"><button class="solid" data-action="create">Create invitation</button><button class="outline" data-action="export" ${d.entries.length?'':'disabled'}>Export private CSV</button></div>
+ <p class="muted space">Issue one invitation per player. Record who receives each card ID privately. A replacement link disables the old one and keeps any submission.</p>
+ ${d.invites.map(i=>`<div class="between under"><span><b>${esc(i.label)}</b> ${esc(i.profile?.name||'')}<br><small>${d.entries.some(x=>x.id===i.id)?'Submitted':'Pending'} · ${i.profile?.visible?'Public':'Private'}</small></span><button class="txtlink" data-rotate="${i.id}">Replace link</button></div>`).join('')}</div>
+ <div class="panel"><h2>Submission deadline</h2><form id="settings"><label class="field">Eastern time<input type="datetime-local" name="cutoff" value="${year}-${month}-${day}T${hour}:${min}" required></label>
+ <label class="line space"><input type="checkbox" name="closed" ${s.closed?'checked':''}>Close entries regardless of date</label>
+ <label class="field">Reason for change<input required name="reason" maxlength="200" placeholder="Recorded in the private log"></label>
+ <p class="muted space">To reopen, uncheck the box and choose a future deadline. Games already underway stay closed, even after a deadline extension. Submitted cards always stay sealed.</p>
+ <button class="solid space">Update deadline</button></form></div>
+ <div class="panel"><h2>Game results</h2><p class="muted space">The Saturday bonus is automatic. Choose the other actual winners in order. Changing a playoff result clears impossible later results. You may void a game that does not feed another round.</p><form id="scores"><div id="scoreRows" class="space"></div><button class="solid space">Publish results</button></form></div>
+ <div class="panel"><h2>Add or update a past season</h2><form id="archive"><label class="field">Season start year<input required type="number" min="1900" max="2025" name="year" placeholder="2025"></label>
+ <label class="field">Player and score<textarea rows="6" required name="rows" placeholder="A. B.&#9;24&#10;C.&#9;23"></textarea></label><p class="muted space">Paste two columns without headers, one row per player. Use a tab or comma between the player and the score. Names are reduced to initials before sending. This replaces the published table for that year.</p>
+ <label class="line space"><input type="checkbox" name="final">Season is final</label><button class="solid space">Review archive</button></form></div>
+ <div class="panel"><h2>Recent changes</h2>${d.log.map(x=>`<details><summary>${esc(x.stamp)} UTC · ${esc(x.action)}</summary><p style="overflow-wrap:anywhere">${esc(x.details)}</p></details>`).join('')}</div></section>`;
+ scoreRows();
+}
+function scoreRows(){
+ $('#scoreRows').innerHTML=games.filter(g=>g.id!==1).map(g=>{
+  const opts=sides(g,scoreDraft);
+  if(!games.some(t=>t.sides.includes(g.id)))opts.push('VOID');
+  return `<label class="result"><span>${g.id}. ${esc(g.title)}</span><select data-result="${g.id}" ${opts.includes(null)?'disabled':''}><option value="">${opts.includes(null)?'Earlier result needed':'Pending'}</option>${opts.filter(Boolean).map(t=>`<option ${t===scoreDraft[g.id]?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
+ }).join('')+`<label class="field">Championship combined points<input name="total" min="0" max="300" type="number" value="${totalDraft??''}" ${scoreDraft[48]&&scoreDraft[48]!=='VOID'?'':'disabled'}></label>`;
+}
+function etToISO(local){
+ const t=Date.parse(local+'Z');
+ for(const offset of [5,4]){
+  const guessed=new Date(t+offset*3600000);
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',month:'2-digit',day:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(guessed).map(p=>[p.type,p.value]));
+  if(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`===local)return guessed.toISOString();
+ }
+ throw Error('Select a valid Eastern time.');
+}
+let pendingArchive=null;
+async function editProfile(p){
+ if(API&&key)receive(await api(p?'profile':'delete',{key,profile:p}));
+ else{card.profile=p||blank();persist()}
+ modal.close();render();toast(p?'Profile saved':'Profile deleted');
+ if(API&&key){publicData=await api('public',{key});render()}
+}
+async function submitForm(form){
+ const f=Object.fromEntries(new FormData(form));
+ switch(form.id){
+ case 'identity':
+  if(!f.name.trim())throw Error('Enter a display name.');
+  return editProfile({name:f.name.trim(),email:f.email.trim(),visible:!!f.visible});
+ case 'tiebreak':
+  if(canPick()&&hasTie(+f.points)){card.tie=+f.points;persist();render();modal.close();if(missing().length===0)review();else toast('Tiebreaker saved')}break;
+ case 'linkform':{
+  const next=f.link.trim().split('#invite=').pop();if(!/^[a-f0-9]{32}$/.test(next))throw Error('Paste a valid invitation.');
+  const r=await api('me',{key:next});
+  const carry=!key?card:null;
+  key=next;
+  storageID=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))),v=>v.toString(16).padStart(2,'0')).join('');
+  history.replaceState(null,'','#invite='+key);
+  card=load();sealed=null;
+  if(carry&&!count()){card.picks=carry.picks;card.tie=carry.tie}
+  receive(r);connected=true;offlineError=false;go('picks');if(locked()||missing().length===0)review();break;
+ }
+ case 'login':adminKey=f.secret;try{await manage()}catch(e){adminKey='';throw e}break;
+ case 'settings':return manage('settings',{cutoff:etToISO(f.cutoff),closed:!!f.closed,reason:f.reason,version:adminData.settings.version});
+ case 'scores':return manage('scores',{winners:scoreDraft,total:f.total?+f.total:null,version:adminData.settings.version});
+ case 'archive':{
+  const rows=f.rows.trim().split(/\r?\n/).map(line=>{
+   const [n,s,...bad]=line.split(/\t|,/),short=initials(n.replaceAll('.',' '));
+   if(short==='.'||bad.length||!/^\d{1,3}$/.test(s?.trim()||''))throw Error('Use a name and whole number score per row.');
+   return [short,+s];
+  });
+  pendingArchive={rows,year:+f.year,final:!!f.final};
+  show('Publish '+(+f.year)+' results?',`<p>${rows.length} entries · ${f.final?'Final':'Provisional'}. This will replace any existing table for that year.</p>${rows.map(([i,n])=>`<div class="reviewRow"><b>${esc(i)}</b>${n}</div>`).join('')}<button class="solid wide space" data-action="publish">Publish initials and scores</button>`);break;
+ }
+ }
+}
+
+async function click(b){
+ const d=b.dataset;
+ if(d.page){go(d.page);if(d.page==='standings'&&API){publicData=await api('public',{key});if(section==='standings')boardPage()}return}
+ if(d.filter){filter=d.filter;refreshList();return}
+ if(d.year){activeYear=d.year;historyPage();return}
+ if(d.jump)return jump('g'+d.jump);
+ if(d.pick)return pick(+d.pick,+d.side);
+ if(d.rotate){
+  show('Replace private link?',`<p>The current link will stop working immediately. Any submitted picks remain final. Drafts on the old link will not transfer.</p><button class="solid wide space" data-replace="${d.rotate}">Replace link</button>`);return;
+ }
+ if(d.replace)return manage('rotate',{id:d.replace});
+ switch(d.action){
+ case 'close':modal.close();break;
+ case 'setup':return setup();
+ case 'profile':return profileForm();
+ case 'deletePrompt':return show('Delete profile?',`<p>Your saved name, email and public listing will be removed. Your private invitation and any submitted picks will remain valid. Previously downloaded files and backups are unaffected.</p><button class="solid wide space" data-action="delete">Delete profile</button><button class="quiet wide" data-action="close">Cancel</button>`);
+ case 'delete':return editProfile(null);
+ case 'link':return linkForm();
+ case 'tie':return tieForm();
+ case 'review':return review();
+ case 'download':return cardCSV();
+ case 'next':return missing().length?jump('g'+missing()[0].id):review();
+ case 'bowls':case 'playoff':{
+  const target=available().filter(g=>!!g.round===(d.action==='playoff'));if(target.length)jump('g'+(target.find(g=>!card.picks[g.id])||target[0]).id);else review();break;
+ }
+ case 'confirm':return confirmCard();
+ case 'seal':return seal();
+ case 'reset':if(!API)show('Start another practice card?',`<p>This clears the saved picks on this device. Download a CSV first if you want to keep a copy.</p><button class="solid wide space" data-action="restart">Start new card</button>`);break;
+ case 'restart':if(!API){card.picks={};card.tie=null;card.local=null;persist();filter='all';go('picks')}break;
+ case 'admin':return adminLogin();
+ case 'home':location.href=location.href.split('#')[0];break;
+ case 'retry':return sync();
+ case 'logout':adminKey='';adminData=null;pendingArchive=null;go('picks');break;
+ case 'reloadAdmin':return manage();
+ case 'create':return manage('create');
+ case 'copy':{
+  const el=$('#secretLink');el.select();
+  try{await navigator.clipboard.writeText(el.value);b.textContent='Link copied'}catch{b.textContent='Select and copy the link above'}break;
+ }
+ case 'export':return privateCSV();
+ case 'publish':modal.close();await manage('archive',pendingArchive);pendingArchive=null;break;
+ }
+}
+async function run(fn,button){
+ if(busy)return;
+ busy=true;const label=button?.innerHTML;
+ const timer=setTimeout(()=>{if(button&&button.isConnected){button.disabled=true;button.textContent='Please wait…'}},260);
+ try{await fn()}catch(e){fail(e instanceof TypeError||e.name==='TimeoutError'?'Cannot reach the pool. Reopen your link to check for a receipt before retrying.':e)}
+ finally{busy=false;clearTimeout(timer);if(button?.isConnected&&button.disabled&&button.textContent==='Please wait…'){button.disabled=false;button.innerHTML=label}}
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b||b.disabled||b.type==='submit'&&b.form)return;
+ run(()=>click(b),b);
+});
+document.addEventListener('submit',e=>{e.preventDefault();run(()=>submitForm(e.target),e.submitter)});
+document.addEventListener('input',e=>{if(e.target.name==='total')totalDraft=e.target.value===''?null:+e.target.value});
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.id==='day'&&t.value){if(t.value==='tie'){t.value='';tieForm()}else jump('day'+t.value)}
+ if(t.dataset.result){
+  scoreDraft=cleanPicks({...scoreDraft,[t.dataset.result]:t.value},true);
+  if(!scoreDraft[48]||scoreDraft[48]==='VOID')totalDraft=null;
+  scoreRows();$('select[data-result="'+t.dataset.result+'"]')?.focus({preventScroll:true});
+ }
+});
+window.addEventListener('hashchange',()=>location.reload());
+modal.addEventListener('close',()=>{if(!modal.open)modal.innerHTML=''});
+let wasClosed=conditions();
+setInterval(()=>{
+ if(section==='picks'&&!busy&&conditions()!==wasClosed){
+  wasClosed=conditions();
+  const reviewing=modal.open&&!!modal.querySelector('.reviewRow, [data-action=seal]');
+  render();
+  if(reviewing)review();
+ }
+},1000);
+async function boot(){
+ if(API&&key){
+  try{
+   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key));
+   storageID=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+   card=load();
+  }catch{storageOK=false}
+ }
+ render();await sync();
+}
+boot();
