@@ -579,6 +579,11 @@ test('league visibility requires a submitted card and server lock, with named, n
  const draftBrowser=await open(draft);
  assert.doesNotMatch(draftBrowser("$('nav').innerHTML"),/Game Day/);
  await commish(`adminKey=${JSON.stringify(key)};manage()`);
+ assert.match(commish('main.innerHTML'),/Press Box/);
+ await commish("click({dataset:{edition:'week'}})");
+ assert.match(commish('modal.innerHTML'),/Copy message/);
+ assert.doesNotMatch(commish('modal.innerHTML'),/Private Captain|#invite=|#code=/);
+ commish('modal.close()');
  await commish("openLeague('sheet','admin')");
  assert.match(commish('main.innerHTML'),/Private Captain/);
  assert.ok(commish('league.rows.length===league.field'));

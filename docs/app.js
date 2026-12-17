@@ -674,6 +674,19 @@ async function manage(action='manage',body={}){
  }else if(action!=='manage'){modal.close();toast('Saved')}
  if(['archive','settings','scores','exclude'].includes(action))publicData=await api('public',{key});
 }
+async function openBulletin(edition){
+ const session=adminKey;
+ if(!session||!adminData||section!=='admin')return;
+ const data=await api('public');
+ if(session!==adminKey||section!=='admin')return;
+ const draft=window.cupPress.bulletin(data,edition);
+ show('Commissioner’s Press Box',`<p>Review and edit before copying. Closing discards this draft. Nothing is sent automatically.</p>
+ <label class="field">Subject<input id="newsSubject" value="${esc(draft.heading)}"></label>
+ <button class="outline space" data-action="copySubject">Copy subject</button>
+ <label class="field">Message<textarea id="newsBody" rows="13">${esc(draft.body)}</textarea></label>
+ <button class="solid space" data-action="copyBody">Copy message</button>
+ <p id="newsStatus" role="status" class="muted space"></p>`);
+}
 function adminPage(){
  const d=adminData,s=d.settings;
  const dt=dateText(s.cutoff,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).match(/\d+/g);
@@ -684,6 +697,9 @@ function adminPage(){
  <button class="txtlink" data-action="myPicks">${key?'My picks':'Join as a player'} ${icon('right',15)}</button></div>
  ${accessPanel(d.access)}
  ${leagueAdmin(d)}
+ ${window.cupPress?.bulletin?`<div class="panel"><h2>Commissioner’s Press Box</h2>
+ <p class="muted space">Draft a pool email from published results and public standings. No names, picks or private links. Dates use Eastern time.</p>
+ <div class="flex space"><button class="solid" data-edition="week">Last 7 days</button><button class="outline" data-edition="today">Today</button><button class="outline" data-edition="season">Season so far</button></div></div>`:''}
  ${automationPanel(d)}
  ${roster(d)}
  <div class="panel"><h2>Submission deadline</h2><form id="settings"><label class="field">Eastern time<input type="datetime-local" name="cutoff" value="${year}-${month}-${day}T${hour}:${min}" required></label>
@@ -771,6 +787,7 @@ async function submitForm(form){
 
 async function click(b){
  const d=b.dataset;
+ if(d.edition)return openBulletin(d.edition);
  if(d.club)return window.cupDayLive.action(d.club);
  if(d.league)return openLeague(d.league,d.source);
  if(d.trial)return chooseTrial(+d.trial,+d.team);
@@ -840,6 +857,15 @@ async function click(b){
  case 'logout':return logout();
  case 'reloadAdmin':return manage();
  case 'create':return manage('create');
+ case 'copySubject':
+ case 'copyBody':{
+  if(!adminKey||section!=='admin')return;
+  const subject=d.action==='copySubject',el=$(subject?'#newsSubject':'#newsBody'),status=$('#newsStatus');
+  el.focus();el.select();
+  try{await navigator.clipboard.writeText(el.value);status.textContent=subject?'Subject copied.':'Message copied.'}
+  catch{status.textContent='Copy the selected text manually.'}
+  break;
+ }
  case 'copy':{
   const el=$('#secretLink');el.select();
   try{await navigator.clipboard.writeText(el.value);b.textContent=el.value.includes('Shared access code:')?'Group message copied':'Link copied'}catch{b.textContent='Select and copy the link above'}break;

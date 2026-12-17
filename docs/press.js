@@ -90,6 +90,69 @@ window.cupPress=(()=>{
    ['🤡','Administrative Malpractice','Commissioner in last place at the finish',!!s.honours?.commissioner&&final&&s.field>1&&s.lab?.last===1&&e.place>1]
   ];
  }
+ function roast(s,list,me){
+  const calls=bowls.filter(g=>played(g,s.winners)&&me.picks[g.id]);
+  if(!calls.length)return 'Your picks are sealed. Your reputation is still in the original packaging. Come back after your first result.';
+  const g=calls.at(-1),right=won(me,g,s.winners),team=esc(me.picks[g.id]);
+  const votes=list.filter(e=>e.picks[g.id]),same=votes.filter(e=>e.picks[g.id]===me.picks[g.id]).length;
+  let run=0;
+  for(const x of calls.slice().reverse()){
+   if(won(me,x,s.winners)!==right)break;
+   run++;
+  }
+  const lead='<small>'+game(g)+' · You picked '+team+'</small>';
+  if(votes.length>1&&same===1)return lead+(right?
+   'You were the only one of '+votes.length+' visible pickers who backed '+team+'. Please keep your victory speech under three hours.':
+   'You had '+team+' all to yourself among '+votes.length+' visible picks. Even the group chat can’t take the blame for this one.');
+  if(run>=3)return lead+(right?run+' straight correct calls. The committee has reluctantly agreed to start calling it research.':
+   run+' straight misses. Have you tried turning the spreadsheet upside down?');
+  if(votes.length>1&&same===votes.length)return lead+(right?
+   'You and all the other visible pickers saw that coming. Your exclusive sources appear to include everybody.':
+   'All '+same+' visible picks went for '+team+'. At least the floor of the bandwagon gave out evenly.');
+  return lead+(right?team+' came through. We’ll let you pretend you watched the film.':
+   'You picked '+team+'. '+esc(s.winners[g.id])+' apparently missed the memo.');
+ }
+
+ // Use only the public response. Do not pull in a roster, private card or invitation link.
+ function bulletin({winners:w,details={},board=[],time,closed,cutoff,total},edition='week'){
+  const date=ms=>new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'}).format(ms);
+  const when=ms=>date(ms)+' at '+new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}).format(ms)+' ET';
+  const day=ms=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(ms);
+  const start=edition==='season'?'':day(time-(edition==='today'?0:6)*86400000);
+  const title=edition==='today'?'Daily report':edition==='season'?'Season recap':'Week in review';
+  const finals=games.filter(g=>played(g,w)),recent=finals.filter(g=>g.day>=start&&g.day<=day(time));
+  const next=games.filter(g=>!w[g.id]&&kickoff(g)>time).slice(0,3);
+  const label=g=>g.round==='First round'?g.title+' · '+g.city:g.title;
+  const heading='Heembrock Cup | '+title+' | '+date(time);
+  const scores=new Map();
+  for(const g of recent){
+   const d=details[g.id],teams=sides(g,w);
+   if(!d||d.winner!==w[g.id]||![d.x,d.y].every(Number.isInteger)||d.x===d.y||
+      d.a===d.b||!teams.includes(d.a)||!teams.includes(d.b)||(d.x>d.y?d.a:d.b)!==d.winner)continue;
+   scores.set(g,{margin:Math.abs(d.x-d.y),score:Math.max(d.x,d.y)+'–'+Math.min(d.x,d.y)});
+  }
+  const close=[...scores].sort((a,b)=>a[1].margin-b[1].margin)[0];
+  const lead=close&&close[1].margin<=8?
+   w[close[0].id]+' took the '+label(close[0])+' by '+close[1].margin+(close[1].margin===1?' point.':' points.')+' The couch cushions have filed a complaint.':
+   ['The remote is still the most valuable piece of equipment in the house.','All claims of “I knew it” will be checked against sealed cards.','The committee has declined to award partial credit for good intentions.'][finals.length%3];
+  const lines=['Hello, Cup crew!', '',finals.length+' of '+games.length+' games final. '+(w[48]&&w[48]!=='VOID'?
+    w[48]+' won the championship.'+(hasTie(total)?' Combined score '+total+'.':''):
+    lead)];
+  if(!closed&&Date.parse(cutoff)>time)lines.push('Submit your picks by '+when(Date.parse(cutoff))+'.');
+  if(board.length){
+   const high=Math.max(...board.map(e=>e.points)),top=board.filter(e=>e.points===high);
+   lines.push('', 'PUBLIC STANDINGS', 'Highest publicly listed score · '+high+' pts'+(top.length>1?' ('+top.length+' entries)':'')+'.');
+  }
+  lines.push('', 'RESULTS · '+(start&&start!==day(time)?date(time-6*86400000)+' – ':'')+(start?'':'Season through ')+date(time)+' ET');
+  for(const g of recent)lines.push('• '+label(g)+' — '+w[g.id]+(scores.has(g)?' '+scores.get(g).score:'')+(g.id===1?' (automatic bonus)':''));
+  if(!recent.length)lines.push('No finals for this stretch yet.');
+  if(next.length){
+   lines.push('', 'UP NEXT');
+   for(const g of next)lines.push('• '+when(kickoff(g))+' · '+label(g)+' · '+sides(g,w).map(t=>t||'TBD').join(' vs. '));
+  }
+  lines.push('', 'Standings and Game Day · https://www.heembrock-cup.ca/', 'Use your own private link to reopen your card.', '', 'The Commissioner');
+  return {heading,body:lines.join('\n')};
+ }
  function herald(s,list,me){
   const w=s.winners,finals=bowls.filter(g=>played(g,w)),dates=[...new Set(finals.map(g=>g.day))].reverse();
   const latest=finals.at(-1),date=g=>dateText(kickoff(g),{month:'short',day:'numeric'});
@@ -108,6 +171,7 @@ window.cupPress=(()=>{
   const blurb=Math.abs(swing)>=1?'Cup chances '+(swing>0?'climbed ':'fell ')+Math.abs(swing).toFixed(1)+' percentage points in the latest forecast.':finals.length+' of 47 pickable games decided. '+s.field+' entries in the race.';
   return '<div class="pr-paper"><small>THE BOWL SEASON EDITION · '+(latest?date(latest):'PREVIEW')+'</small><div>The Heembrock Herald</div><h2>'+title+'</h2><p>'+blurb+'</p></div>'+
    grid(box('Daily recap',latest?recap(dates[0])+dates.slice(1).map(d=>detail(date(finals.find(g=>g.day===d)),recap(d))).join(''):note('Waiting for the first final.')),
+    box('The Heembrock Roast',detail('Roast my card',roast(s,list,me))+note('Your latest graded pick in schedule order. Visible picks only.'))+
     box('Biggest movers',swings.slice(0,5).map(e=>line(name(e),(shift(e)>0?'+':'')+shift(e).toFixed(1)+' pp')).join('')+note('Percentage point changes between the latest two forecasts. New entries can move the odds.'))+
     box('Lone Wolves',list.filter(e=>e.lone.length).map(e=>line(name(e),e.lone.map(x=>esc(w[x.g.id])).join(', '))).join('')||note('No solo calls yet.'))+
     box('Picking personalities',list.map(e=>line(name(e),e.style)).join('')+note('Favourite backers match at least 75% of HAL’s picks. Upset hunters match under half.')));
@@ -280,5 +344,5 @@ window.cupPress=(()=>{
    button.setAttribute('aria-expanded',String(!panel.hidden));
   }else step(s,rows,cmd==='play');
  }
- return {duel,tieGuide,paint,stop,action,celebrate,hal,decode,culture,awards,chaos,replay,status};
+ return {roast,bulletin,duel,tieGuide,paint,stop,action,celebrate,hal,decode,culture,awards,chaos,replay,status};
 })();

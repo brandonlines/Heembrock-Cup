@@ -55,3 +55,35 @@ test('rival final resolves with championship total or stays tied if void',()=>{
  s.winners[48]='VOID';
  assert.match(press.duel(s,a,b),/Tied <b>100%.*Title game void/);
 });
+test('roasts use only graded picks and visible votes, skipping bonuses, voids and missed games',()=>{
+ const me={picks:{2:'Tulsa',3:'Buffalo'}},others=[{picks:{2:'Kennesaw State'},name:'Secret'}];
+ const s={winners:{1:'Prairie View A&M',3:'VOID',4:'Fresno State'}};
+ assert.match(press.roast(s,[me,...others],me),/first result/);
+ s.winners[2]='Tulsa';
+ const joke=press.roast(s,[me,...others],me);
+ assert.match(joke,/only one of 2 visible/);
+ assert.doesNotMatch(joke,/Secret|Buffalo/);
+ assert.doesNotMatch(press.roast(s,[me],me),/only one/);
+ s.winners[2]='Kennesaw State';
+ assert.match(press.roast(s,[me,...others],me),/blame/);
+});
+test('press box filters by Eastern schedule date and excludes private fields',()=>{
+ const data={time:Date.parse('2026-12-17T03:00Z'),cutoff:'2026-12-18T16:00Z',
+ winners:{1:'Prairie View A&M',2:'Tulsa',3:'VOID',4:'Fresno State'},
+ board:[{name:'SECRET',points:5,rank:2}],mine:{key:'SECRET'},invites:['SECRET']};
+ const today=press.bulletin(data,'today');
+ assert.match(today.body,/San Juan Bowl/);
+ assert.match(today.body,/11:00 AM ET/);
+ assert.doesNotMatch(today.body,/Tulsa|SECRET|Frisco Football Classic|#invite/);
+ assert.match(press.bulletin(data).body,/Tulsa/);
+ data.time=Date.parse('2026-12-22T22:00Z');
+ assert.doesNotMatch(press.bulletin(data).body,/Tulsa|Submit your picks/);
+ assert.match(press.bulletin(data,'season').body,/Tulsa/);
+});
+
+test('weekly recap reports winner first and drops stale imported scores',()=>{
+ const d={time:Date.parse('2026-12-17T03:00Z'),winners:{2:'Tulsa'},details:{2:{a:'Kennesaw State',b:'Tulsa',x:23,y:24,winner:'Tulsa'}}};
+ assert.match(press.bulletin(d).body,/by 1 point\.[\s\S]*Tulsa 24–23/);
+ d.winners[2]='Kennesaw State';
+ assert.doesNotMatch(press.bulletin(d).body,/24–23|by 1 point/);
+});
