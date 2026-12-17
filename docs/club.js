@@ -119,6 +119,7 @@ window.cupDayLive=(()=>{
   return `<div class="between"><h2>Head to head</h2>${selector(others,e.num,'gd-rival','Rival')}</div>
   <div class="gd-pair"><div>You<b>${me.points} pts</b></div><div>${label(e)}<b>${e.points} pts</b></div></div>
   ${note(diffs.length+' differences · '+diffs.filter(g=>!snap.winners[g.id]).length+' unsettled · Title totals '+me.tie+' vs '+e.tie)}
+  ${window.cupPress?.duel?.(snap,me,e)||''}
   ${[false,true].map(done=>diffs.filter(g=>!!snap.winners[g.id]===done).map(g=>`<div class="gd-match"><small>${esc(title(g))} · ${esc(snap.winners[g.id]||today(g))}</small><div class="gd-pair">${[me,e].map(x=>`<div class="${x.picks[g.id]&&x.picks[g.id]===snap.winners[g.id]?'fav':''}">${esc(x.picks[g.id]||'No pick')}</div>`).join('')}</div></div>`).join('')).join('')}`;
  }
  function distribution(list,me){

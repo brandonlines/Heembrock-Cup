@@ -32,3 +32,26 @@ test('achievements skip void games and require linked titles',()=>{
  assert.equal(rows[0].hit,45);
  assert.equal(press.culture([rows[0]],s.winners)[0].lone.length,0);
 });
+test('rival forecast isolates two cards and handles equal, odd and even tiebreaks',()=>{
+ const s=league.demo(),[a,b]=s.rows;
+ a.tie=48;b.tie=54;s.total=null;
+ const original=JSON.stringify(s);
+ assert.match(press.duel(s,a,b),/50,000 simulations/);
+ assert.match(press.tieGuide(s,a,b),/50 or fewer.*52 or more.*Exactly 51/);
+ assert.match(press.tieGuide(s,b,a),/52 or more.*50 or fewer/);
+ assert.doesNotMatch(press.tieGuide(s,a,{tie:53}),/Exactly/);
+ assert.match(press.duel(s,a,{...a,num:b.num}),/Tied <b>100%/);
+ assert.equal(JSON.stringify(s),original);
+});
+test('rival final resolves with championship total or stays tied if void',()=>{
+ const s=league.demo(),a={...s.rows[0],tie:48},b={...a,num:2,tie:54};
+ s.winners={...a.picks};s.total=49;
+ for(const g of games.slice(1))s.winners[g.id]??='VOID';
+ assert.match(press.duel(s,a,b),/Final head to head.*You ahead <b>100%/);
+ s.total=51;
+ assert.match(press.duel(s,a,b),/Tied <b>100%/);
+ s.total=55;
+ assert.match(press.duel(s,a,b),/Rival ahead <b>100%/);
+ s.winners[48]='VOID';
+ assert.match(press.duel(s,a,b),/Tied <b>100%.*Title game void/);
+});

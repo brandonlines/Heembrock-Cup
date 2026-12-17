@@ -114,10 +114,36 @@ window.cupPress=(()=>{
  }
  function cabinet(s,list,me){
   const all=awards(s,list,me),n=all.filter(a=>a[3]).length;
-  return banner('Your player profile',me.style,n+' of 11 badges · Best run '+me.hit+' · '+me.lone.length+' solo calls<br>'+button('card','Save scorecard PNG'))+
+  return banner('Your player profile',me.style,n+' of 11 badges · Best run '+me.hit+' · '+me.lone.length+' solo calls<br>'+button('card','Preview scorecard'))+'<div id="pr-preview" hidden></div>'+
    note('Saves an anonymous graphic on this device. No private link or rival picks.')+
    '<div class="pr-awards">'+all.sort((a,b)=>Number(b[3])-Number(a[3])).map(([icon,t,desc,on])=>'<div class="'+(on?'earned':'')+'"><span>'+icon+'</span><small>'+(on?'EARNED':'LOCKED')+'</small><h3>'+t+'</h3><p>'+desc+'</p></div>').join('')+'</div>'+
    note('Badges reflect current results and sharing. Historical titles and commissioner status require a confirmed link. Time-based badges use available forecast history.');
+ }
+ function tieGuide(s,me,rival){
+  if(s.winners[48]==='VOID')return 'Title game void. Equal points stay tied.';
+  const a=me.tie,b=rival.tie;
+  if(a===b)return 'Same title prediction. Equal points stay tied.';
+  if(hasTie(s.total)){
+   const d=Math.abs(a-s.total)-Math.abs(b-s.total);
+   return 'Title total '+s.total+' · '+(d===0?'Equally close.':d<0?'You win on equal points.':'Your rival wins on equal points.');
+  }
+  const mid=(a+b)/2,low=Math.ceil(mid)-1,high=Math.floor(mid)+1;
+  return 'If points tie, you win with '+(a<b?low+' or fewer':high+' or more')+
+   ' combined championship points. Your rival wins with '+(a<b?high+' or more':low+' or fewer')+'.'+
+   (Number.isInteger(mid)?' Exactly '+mid+' keeps you tied.':'');
+ }
+ function duel(s,me,rival){
+  if(!hasTie(me.tie)||!hasTie(rival.tie))return note('Waiting for both title predictions.');
+  const {n,counts}=cupOdds.simulate({rows:[me,rival],field:2,winners:s.winners,total:s.total});
+  const [ahead,tied]=counts[me.num],behind=counts[rival.num][0];
+  const outcomes=[['You ahead',ahead],['Tied',tied],['Rival ahead',behind]];
+  const bar=outcomes.map(([,v],i)=>'<span style="width:'+100*v/n+'%;background:'+['#087354','#dfb444','#536686'][i]+'"></span>').join('');
+  return '<div class="gd-match"><small>'+(n===1?'Final head to head':'Head to head · 50,000 simulations')+'</small>'+
+   '<div aria-hidden="true" style="display:flex;height:10px;border-radius:10px;overflow:hidden;margin:12px 0">'+bar+'</div>'+
+   '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap">'+
+   outcomes.map(([label,v])=>'<span>'+label+' <b>'+pct(v,n)+'</b></span>').join('')+'</div>'+
+   note(tieGuide(s,me,rival))+
+   (n===1?'':note('These estimates compare just your two cards after the tiebreaker. A simulated 0% can still be possible.'))+'</div>';
  }
  function scorecard(s,list,me){
   const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=1000;
@@ -130,9 +156,9 @@ window.cupPress=(()=>{
   text(me.record+' record    /    '+me.hit+' best streak',80,560,52);
   text(me.wins?cupOdds.pct(me.wins[0]+me.wins[1],s.n)+' chance of first':'Forecast pending',80,660,48,gold);
   const earned=awards(s,list,me).filter(a=>a[3]);
-  text(earned.length+' badges earned',80,805,45);
+  text(earned.length+(earned.length===1?' badge earned':' badges earned'),80,805,45);
   text(earned.map(a=>a[1]).slice(0,3).join('   ·   ')||'Bowl season is underway',80,885,38);
-  const a=document.createElement('a');a.download='Heembrock-Cup-scorecard.png';a.href=canvas.toDataURL('image/png');a.click();
+  return canvas.toDataURL('image/png');
  }
  function status(e,final){
   if(final)return e.place===1?'Winner':'Finished';
@@ -237,8 +263,22 @@ window.cupPress=(()=>{
  }
  function action(cmd,s,rows){
   if(cmd==='card'){
-   const list=culture(rows,s.winners);scorecard(s,list,list.find(e=>e.mine));
+   const panel=document.getElementById('pr-preview'),button=document.querySelector('[data-club="card"]');
+   if(!panel||!button)return;
+   if(panel.hidden){
+    const list=culture(rows,s.winners),img=document.createElement('img'),a=document.createElement('a');
+    img.src=scorecard(s,list,list.find(e=>e.mine));
+    img.alt='Your Heembrock Cup scorecard';
+    img.style.cssText='display:block;width:100%;max-width:600px;margin:12px auto;border-radius:12px';
+    a.href=img.src;a.download='Heembrock-Cup-scorecard.png';a.textContent='Download PNG';
+    const help=document.createElement('p');
+    help.textContent='On a phone, you can also press and hold the image to save it.';
+    panel.className='gd-card';panel.replaceChildren(img,a,help);
+   }else panel.replaceChildren();
+   panel.hidden=!panel.hidden;
+   button.textContent=panel.hidden?'Preview scorecard':'Hide scorecard';
+   button.setAttribute('aria-expanded',String(!panel.hidden));
   }else step(s,rows,cmd==='play');
  }
- return {paint,stop,action,celebrate,hal,decode,culture,awards,chaos,replay,status};
+ return {duel,tieGuide,paint,stop,action,celebrate,hal,decode,culture,awards,chaos,replay,status};
 })();
