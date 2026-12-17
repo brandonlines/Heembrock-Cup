@@ -295,10 +295,11 @@ function refreshList(){
   last=g.day;return heading+matchup(g);
  }).join('')+(!list.length?'<div class="empty space"><h3>All available games picked</h3><button class="txtlink" data-action="review">Review your entry</button></div>':'')+`<div class="panel under" id="tie"><h3>Championship tiebreaker</h3><p class="space">Predict the combined final score of both teams, including overtime. Closest wins.</p><button class="outline space" data-action="tie">${hasTie(card.tie)?card.tie+' points'+(canPick()?' · Edit':''):'Add total points'}</button><button class="solid wide space" data-action="review">${locked()?'View card':'Review picks'} ${icon('right',17)}</button></div>`;
  progress();
+ window.cupDay?.sheet();
 }
 function jump(id){
  modal.close();filter='all';if(section!=='picks'){section='picks';render()}else refreshList();
- const el=$('#'+id);el?.scrollIntoView({block:'center'});el?.querySelector('button:not([disabled])')?.focus({preventScroll:true});
+ const el=$('#'+id);window.cupDay?.reveal(el);el?.scrollIntoView({block:'center'});el?.querySelector('button:not([disabled])')?.focus({preventScroll:true});
 }
 function pick(id,j){
  if(!canPick())return;
@@ -562,6 +563,7 @@ function boardPage(){
  ${publicData.mine?`<div class="callout space"><b>Your place · ${publicData.mine.rank} of ${publicData.mine.field}</b><p>${publicData.mine.points} points${publicData.mine.gap===null?'':' · '+publicData.mine.gap+' away from the final total'} · ${card.profile.visible?'Listed publicly':'Off the public board'}</p>${myWinChance(publicData.mine.forecast)}</div>`:''}
  <div class="panel">${!API||!board.length?`<div class="empty">${icon('cup',34)}<h3>${API?(offlineError?'Standings unavailable':'No public entries yet'):'No live standings in preview'}</h3><p>${API?'Players who opt in will appear here after submitting.':'See who led the field in past seasons.'}</p><button class="outline space" data-page="history">View Cup history</button></div>`:`<div class="between"><h2>${board.length} ${board.length===1?'entry':'entries'}</h2><span class="status">${n?'Scoring':'Awaiting results'}</span></div>${table(board,hasTie(total))}`}</div>
  ${Object.keys(winners).length?`<div class="panel"><h2>Game results</h2>${games.filter(g=>winners[g.id]).map(g=>`<div class="reviewRow"><span>${g.id}. ${esc(g.title)}</span><b>${scoreLine(g)}</b></div>`).join('')}</div>`:''}</section>`;
+ window.cupDay?.board();
 }
 function historyPage(){
  const all=archive(),season=all[activeYear],cfp=['Ohio State','Alabama','Clemson','Alabama','Clemson','LSU','Alabama','Georgia','Georgia','Michigan','Ohio State','Indiana'];

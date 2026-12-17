@@ -1,0 +1,119 @@
+/* All enhancements are inert unless the display module starts. */
+.gameday .top{height:68px;gap:14px}
+.gameday nav{margin-inline:auto}
+.night-switch,.ticker-toggle{width:42px;height:42px;border-radius:50%;flex:none}
+.night-switch{border:1px solid var(--line);color:var(--pine)}
+.night-switch:hover{background:var(--light)}
+.gameday .hero{min-height:0;background-size:auto 125%;background-position:right 42%;margin:20px 0 12px}
+.gameday .heroText{padding:25px 3.5%}
+.gameday .hero h1{width:clamp(295px,33vw,426px);margin:10px 0}
+.gameday .hero p{font-size:14px}
+.gameday .hero .deadline{margin-top:10px}
+.score-strip{display:flex;align-items:center;overflow:hidden;background:#0b382e;color:#fff;border-radius:12px;margin:12px 0;font-variant-numeric:tabular-nums}
+.clockbox{padding:12px 19px;background:#ffbf3e;align-self:stretch;color:#092f25;min-width:147px;display:grid;align-content:center}
+.score-strip small,.score-strip strong{display:block;white-space:nowrap}
+.score-strip small{font-size:11px;color:#d1e4d9;font-weight:500;line-height:1.5}
+.clockbox small,.score-cell small b{font-weight:800;text-transform:uppercase;font-size:10px;letter-spacing:.08em}
+.clockbox small{color:inherit}
+.clockbox strong{font-size:18px;letter-spacing:-.03em}
+.score-cell small b{color:#ffca61;margin-right:6px}
+.score-cell strong{font-size:14px;margin-top:3px}
+.score-rail{display:flex;position:relative;overflow-x:auto;scrollbar-width:none;overscroll-behavior-inline:contain;flex:1;min-width:0;mask-image:linear-gradient(to right,black 95%,transparent)}
+.score-rail::-webkit-scrollbar{display:none}
+.score-rail:focus-visible,.ticker-toggle:focus-visible{outline:2px solid #ffca61;outline-offset:-3px}
+.score-cell{flex:none;padding:1px 22px;border-right:1px solid #ffffff38}
+.ticker-toggle{margin:0 4px;color:#ffe5a9}
+.ticker-toggle:hover{background:#ffffff1f}
+.gameday .toolbar{position:sticky;top:0;z-index:2;background:var(--paper);padding:10px 0}
+.gameday aside{margin-top:10px}
+.gameday .date{margin:14px 0 10px}
+.gameday .game{padding:15px 17px;margin-bottom:10px}
+.gameday .match{margin-top:11px}
+.gameday .team{min-height:60px}
+.gameday .game.is-final{padding:0 16px}
+.game-recap{padding:0}
+.game-recap summary{display:flex;gap:12px;align-items:center;min-height:48px;list-style:none;font-size:14px}
+.game-recap summary::-webkit-details-marker{display:none}
+.game-recap summary span{font-weight:500;color:var(--muted)}
+.game-recap summary em{font-size:12px;font-style:normal;color:var(--green);margin-left:auto;white-space:nowrap}
+.game-recap[open]{padding-bottom:16px}
+.game-recap[open] summary{border-bottom:1px solid var(--line);margin-bottom:14px}
+.game-recap[open] summary svg{transform:rotate(180deg)}
+.game-recap>.between{flex-wrap:wrap}
+@media(prefers-reduced-motion:no-preference){
+ .gameday button{transition:color .15s,background-color .15s,border-color .15s,box-shadow .15s,transform .15s}
+ .gameday dialog[open],.game-recap[open]>.match,.gameday #main>.section:not(.league){animation:arrive .18s ease-out}
+ @keyframes arrive{from{opacity:.65;translate:0 3px}to{opacity:1;translate:0 0}}
+}
+@media(max-width:1030px){
+ .gameday .top{gap:9px}.gameday nav{gap:18px}
+ .gameday .team{padding:9px;gap:7px}
+}
+@media(max-width:850px){
+ .gameday .top{height:auto;gap:0;column-gap:8px}
+ .night-switch{margin-left:auto;width:38px;height:38px}
+ .gameday nav{gap:6px;height:44px}
+ .gameday .profile{max-width:32%}
+ .gameday #mobile:not(:empty){gap:8px;padding:9px 3.5% calc(9px + env(safe-area-inset-bottom))}
+ .gameday #mobile .solid,.gameday #mobile .outline{min-width:0;padding:10px 13px;font-size:13px;min-height:44px;gap:4px}
+ .gameday #mobile>div{min-width:0;font-size:13px}
+ .gameday #mobile .muted{font-size:12px}
+ .gameday .hero{margin-top:14px;background-size:auto 112%}
+ .gameday .heroText{padding:18px 4%}
+}
+@media(max-width:620px){
+ .gameday .brand{font-size:15px;gap:5px}.gameday .brand svg{width:30px;height:36px}
+ .gameday .profile{padding:8px 10px}
+ .gameday .hero{background-position:calc(100% + 21px) 42%;margin:11px 0 8px}
+ .gameday .hero h1{width:58%;margin:9px 0}
+ .gameday .hero p{display:none}
+ .gameday .hero .deadline{font-size:11px;letter-spacing:-.15px;text-shadow:0 1px 4px #062b21}
+ .score-strip{margin:8px 0 2px;border-radius:10px}
+ .clockbox{min-width:103px;padding:9px 10px}
+ .clockbox small,.score-cell small b{font-size:9px;letter-spacing:.04em}
+ .clockbox strong{font-size:14px}
+ .score-cell{width:100%;padding:0 10px;display:grid;align-content:center;min-width:0;grid-template-columns:minmax(0,1fr)}
+ .score-cell strong,.score-cell small{white-space:normal;line-height:1.25;overflow-wrap:anywhere}
+ .score-cell strong{font-size:12px}.score-cell small{font-size:10px}
+ .ticker-toggle{margin:0;width:36px}
+ .gameday .game,.gameday .game.is-final{padding-inline:12px}
+ .gameday .game:not(.is-final){padding-block:12px}
+ .gameday .team{min-height:78px;gap:4px;padding:8px 4px}
+ .gameday .helmet{width:42px}
+ .gameday .date{margin:11px 0 8px}
+ .game-recap summary{display:grid;grid-template-columns:1fr auto auto;gap:2px 7px;padding:7px 0;font-size:13px}
+ .game-recap summary span{grid-area:2/1;font-size:12px}
+ .game-recap summary em{grid-area:1/2/3/3}.game-recap summary svg{grid-area:1/3/3/4}
+ .gameday .tabs button{min-height:37px}
+}
+@media(max-width:374px){
+ .gameday .brand{font-size:13px}.gameday .profile{max-width:29%;padding:6px}
+ .gameday #mobile .solid,.gameday #mobile .outline{padding-inline:9px;font-size:12px}
+ .gameday #mobile:has(.day-next) .muted{display:none}
+ .gameday .hero .deadline{font-size:10px}
+}
+/* Stadium palette, including dialogs, tables, the commissioner view and scenarios. */
+.night{color-scheme:dark;--paper:#0a1816;--card:#122622;--ink:#f1f7ef;--pine:#e6f7ed;--green:#8ae4b7;--muted:#adc3bb;--line:#314942;--light:#1b3930;--shadow:none}
+.night #mobile:not(:empty),.night :is(header,dialog,.modalhead,.stickybar,.outline,.team,.jump,input:not([type=checkbox]),select,textarea,.league-scroll,.trial-list,.projection,.chance-method,.project-scroll th){background:var(--card);border-color:var(--line);color:var(--ink)}
+.night :is(p,.gmeta,.task b,.note,.team small,nav button,.jump,.sheet-key,.deliveryStats span,.careers small,.league-table tbody th small,.chance-details span:last-child,.chance-foot,.chance-method p,.league-table .cell-muted){color:var(--muted)}
+.night :is(.close,.tabs,.tabs b,.deliveryStats>div,.callout,.empty,.league-table th:first-child,.track,.odds-bar span,.trial-teams button,.team.past,.team.tbd,.trial-progress,.league-table .cell-muted,.chance-table thead th,.code-display){background:#1b352f;color:#d6ede1;border-color:var(--line)}
+.night .tabs button,.night .task svg,.night .gtitle svg,.night .bonus-note,.night .bonus-note svg,.night .trial-teams span,.night .alert{color:#ffda84}
+.night .tabs button{color:#c1d6cf}
+.night :is(.solid,.profile.join-cta,.tabs button.on,.trial-teams [aria-pressed=true]){background:#96e4bd;color:#092e23;border-color:#96e4bd}
+.night .solid:disabled{background:#354741;color:#bccbc5}
+.night .tabs .on b{background:#0a382c;color:#fff}
+.night :is(.profile,.team .radio,.result,.reviewRow,details,td,th,.roster-row,.trial-game,.league-table td,.league-table th,footer){border-color:var(--line)}
+.night :is(.profile,.outline,.quiet,.team,.tabs button,.solid):not(:disabled):hover{background:#25483c;color:#fff}
+.night .team.chosen,.night .team.chosen:hover,.night .league-table .cell-right,.night .chance-table .followed{background:#164533;border-color:#7edfae;color:#c1ffdd}
+.night .chosen .radio,.night .track>div,.night .odds-bar i{background:#329865;color:white}
+.night .league-table .cell-wrong,.night .alert:not(:empty){background:#472924;color:#ffcbb8}
+.night .sep,.night .date:after{background:var(--line)}
+.night .hero p,.night .chance-hero p,.night .path-card p,.night .league-table thead th small{color:#e3f0e8}
+.night :is(.chance-hero,.path-card,.league-table thead th,.league-table thead th:first-child,#toast){background:#0c4236;color:white}
+.night :is(.admin-strip,.callout.warn,.league-note.warn,tr.leader,.project-scroll .tracked){background:#44381e;color:#ffe6a5}
+.night .callout.warn p,.night .admin-strip button,.night .callout.warn button,.night .code-display,.night .league-table thead th:nth-child(2){color:#ffda84}
+.night .trial-teams [aria-pressed=true] span{color:#634000}
+.night :is(.status,.tag,.cfp){color:#123a2d}
+.night :is(.career,.careers) td:last-child{color:var(--pine)}
+.night :is(#smallState,#draftState) button{color:#ffbf8d}
+.night .chance-stats,.night .trial-stat{color:#deebe4}
