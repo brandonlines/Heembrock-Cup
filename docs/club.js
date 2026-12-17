@@ -144,7 +144,7 @@ window.cupDayLive=(()=>{
   const result=snap.n===1&&me.wins?(me.wins[0]?'Winner':me.wins[1]?'Shared first':'Outside first'):null;
   const stats=[['Rank',place(me)?'#'+place(me):'—'],['Points',me.points],['Record',me.record],['Streak',me.streak],['Points left',me.ceiling-me.points]];
   window.cupPress?.stop();
-  const extra=window.cupPress?{herald:'Herald',cabinet:'Trophies',survival:'Survival',analytics:'Matchups',replay:'Replay'}:{};
+  const extra=window.cupPress?{herald:'Herald',cabinet:'Trophies',survival:'Survival',analytics:'Matchups',replay:'Replay',...(window.cupPress.clinches?{drama:'Drama'}:{})}:{};
   const views={home:'Overview',rivals:'Rivalries',votes:'Pick splits',table:'Rankings',...extra};
   main.innerHTML=`<section class="section gd"><div class="between"><h1>Game Day</h1><div class="flex">${btn('refresh','Refresh','txtlink')}${btn('tv','TV mode')}</div></div>
   <div class="gd-hero"><div><small>JAMES HEEMBROCK CUP · ${snap.field} ENTRIES</small><strong>${result||chance(me.wins,snap.n)}</strong>${result?'Final result':'Your chance of first'}</div>
@@ -181,7 +181,7 @@ window.cupDayLive=(()=>{
  function action(cmd){
   if(cmd==='open')return load();
   if(!allowed()||section!=='day'||!snap)return;
-  if(['card','play','scrub'].includes(cmd))return window.cupPress.action(cmd,snap,rows());
+  if(['card','play','scrub','shuffle'].includes(cmd))return window.cupPress.action(cmd,snap,rows());
   if(cmd==='exit')return stopTV();
   if(cmd==='next'){slide++;return showSlide()}
   if(cmd==='tv')return startTV();

@@ -311,10 +311,124 @@ window.cupPress=(()=>{
   b.textContent='Pause';draw();
   timer=setInterval(()=>{input.value=+input.value+1;draw()},1800);
  }
+ // Compare each forecast with the high and low reached before it.
+ function swings(e){
+  let high=-Infinity,low=Infinity,fall=0,rise=0,drop,gain;
+  for(const t of e.trend||[]){
+   if(!(t[1]>0)||!Array.isArray(t[2]))continue;
+   const p=rate(t);
+   if(!Number.isFinite(p))continue;
+   if(high-p>fall){fall=high-p;drop=[high,p]}
+   if(p-low>rise){rise=p-low;gain=[low,p]}
+   high=Math.max(p,high);low=Math.min(p,low);
+  }
+  return {e,fall,rise,drop,gain};
+ }
+ function roller(items,up){
+  const k=up?'rise':'fall',points=up?'gain':'drop';
+  const leaders=items.filter(x=>x[k]>=.05).sort((a,b)=>b[k]-a[k]).slice(0,5);
+  return box(up?'Biggest comebacks':'Heartbreak Index',
+   note(up?'Biggest climb from a previous low in Cup chances.':'Biggest drop from a previous high in Cup chances.')+
+   (leaders.map(x=>line(name(x.e)+'<small>'+x[points].map(v=>v.toFixed(1)+'%').join(' → ')+'</small>',
+    (up?'+':'−')+x[k].toFixed(1)+' pp')).join('')||note('No qualifying movement recorded yet.')));
+ }
+ // Pick the most disruptive of 64 coin-flip finishes, preserving every official result.
+ function shuffle(s,list,random=Math.random){
+  const pending=bowls.filter(g=>!s.winners[g.id]);
+  if(!pending.length)return null;
+  const current=new Map(poolLeague.rank(list,s.winners,s.total).map(e=>[e.num,e.rank]));
+  let best;
+  for(let i=0;i<64;i++){
+   const w={...s.winners};
+   for(const g of pending)w[g.id]=sides(g,w)[Number(random()>=.5)];
+   const total=w[48]==='VOID'?null:s.total??(20+Math.floor(random()*71));
+   const rows=poolLeague.rank(list,w,total).map(e=>({...e,from:current.get(e.num)}));
+   const movement=rows.reduce((n,e)=>n+Math.abs(e.rank-e.from),0);
+   if(!best||movement>best.movement)best={w,rows,total,movement};
+  }
+  return best;
+ }
+ function twist(s,list){
+  const result=shuffle(s,list);
+  if(!result)return note('All pickable games are settled.');
+  const {w,rows,total,movement}=result;
+  return '<h3>What if '+esc(w[48])+' wins it all?</h3>'+
+   note('Hypothetical · '+movement+' total places moved · Title total '+total)+
+   rows.map(e=>line(name(e)+(e.mine?' ★':''),'#'+e.from+' → #'+e.rank+' · '+e.points+' pts')).join('')+
+   detail('See hypothetical winners',bowls.filter(g=>!s.winners[g.id]).map(g=>line(game(g),esc(w[g.id]))).join(''));
+ }
+
+ // A guarantee must survive every legal finish. On equal points a rival
+ // with a distinct guess can win by hitting their number exactly.
+ function clinches(s,list,me){
+  const left=bowls.filter(g=>!s.winners[g.id]);
+  if(!s.locked||list.length!==s.field||left.length>8||!list.every(e=>hasTie(e.tie)))return null;
+  const w={...s.winners},cases=[];
+  function visit(i){
+   if(i<left.length){
+    const g=left[i];
+    for(const t of sides(g,w)){
+     if(!t)continue;
+     w[g.id]=t;visit(i+1);
+    }
+    delete w[g.id];return;
+   }
+   const ranked=poolLeague.rank(list,w,s.total),self=ranked.find(e=>e.mine);
+   const safe=self.rank===1&&(hasTie(s.total)||w[48]==='VOID'||
+    !ranked.some(e=>e.points===self.points&&e.tie!==me.tie));
+   cases.push({safe,w:{...w}});
+  }
+  visit(0);
+  if(!cases.length)return null;
+  const triggers=[];
+  for(const g of left){
+   const teams=sides(g,s.winners);
+   if(!teams.every(Boolean))continue;
+   for(const team of teams){
+    const subset=cases.filter(x=>x.w[g.id]===team);
+    if(subset.length&&subset.every(x=>x.safe))triggers.push({g,team});
+   }
+  }
+  return {certain:cases.every(x=>x.safe),triggers};
+ }
+ function clinchPanel(s,list,me){
+  const title='How you clinch';
+  if(!s.locked)return box(title,note('Clinching checks unlock when entries close. New cards can still change the race.'));
+  if(s.n===1)return box(title,note(me.place===1?'You finished in first place, including ties.':'The Cup is decided.'));
+  if(status(me,false)==='Eliminated')return box(title,note('Your best possible finish is #'+me.best+'.'));
+  const proof=clinches(s,list,me);
+  if(s.lab?.worst===1||proof?.certain)return box(title,'<h3>At least a share of first is yours.</h3>'+note('Every remaining outcome preserves first place, including ties.'));
+  const scenarios=proof?(proof.triggers.length?note('Any one of these results guarantees at least a share of first, regardless of the other games and title total.')+
+   proof.triggers.map(x=>line(game(x.g),esc(x.team)+' wins')).join(''):note('No single confirmed matchup can guarantee you first yet.')):
+   note('Single-game guarantees require eight or fewer games left and every card visible.');
+  const w=decode(s.lab?.route,s.winners);
+  const path=s.lab?.route?detail('One full-field finish that gets you first',note('All of these outcomes together secure at least a tie for first.')+
+   bowls.filter(g=>!s.winners[g.id]).map(g=>line(game(g),esc(w[g.id]))).join('')+
+   (s.winners[48]==='VOID'?'':line('Championship total',s.total??me.tie))):note('No verified winning path available yet.');
+  return box(title,scenarios+path);
+ }
+ function drama(s,list,me){
+  const history=list.map(swings),final=s.n===1;
+  const out=list.filter(e=>final?e.place>1:status(e,false)==='Eliminated');
+  const graded=bowls.filter(g=>played(g,s.winners)&&me.picks[g.id]);
+  const hits=graded.filter(g=>won(me,g,s.winners)).length;
+  const wrap='<div class="pr-wrap"><small>Cup Wrapped · '+(final?'Final edition':'Season so far')+'</small><h2>'+me.style+'</h2>'+
+   '<strong>'+hits+' / '+graded.length+'</strong><p>Correct graded picks · '+me.points+' points</p>'+
+   line('Longest winning streak',me.hit)+line('Solo wins among visible picks',me.lone.length)+
+   line('Trophies earned',awards(s,list,me).filter(a=>a[3]).length+' / 11')+
+   (me.lone.length?line('Latest solo win',esc(s.winners[me.lone.at(-1).g.id])):'')+button('cabinet','Open your scorecard')+'</div>';
+  const lab=box('Chaos Button',bowls.some(g=>!s.winners[g.id])?
+   note('See the biggest standings shake-up in 64 coin-flip finishes among visible cards. Unknown title totals range from 20 to 90. Official results stay fixed.')+
+   button('shuffle','Unleash chaos')+'<div id="pr-shuffle" aria-live="polite"></div>':note('No games left to shuffle.'));
+  const yard=box('The graveyard',note('A simulated 0% never earns a headstone. Only verified finishes outside first among visible players appear here.')+
+   (s.locked?out.map(e=>line(name(e),final?'Finished #'+e.place:'Best possible #'+e.best)).join('')||note('No confirmed eliminations yet.'):note('Opens at lockout.')));
+  return wrap+grid(clinchPanel(s,list,me)+lab,yard+roller(history,false)+roller(history,true))+
+   note('Swings use up to 100 recorded forecasts. pp means percentage points. Entries and corrections can move the odds. Guarantees assume remaining games are played and current results stand.');
+ }
  function paint(view,s,rows){
   stop();
   const list=culture(rows,s.winners),me=list.find(e=>e.mine);
-  const content={herald,cabinet,survival,analytics,replay:replayPanel}[view](s,list,me);
+  const content={herald,cabinet,survival,analytics,drama,replay:replayPanel}[view](s,list,me);
   return '<div class="pr-content">'+content+note('Stories, comparisons, votes and replay use visible entries only. Full-field forecasts include private cards.')+'</div>';
  }
  function celebrate(prev,s,rows){
@@ -326,6 +440,11 @@ window.cupPress=(()=>{
   if(message){toast(message);$('.gd-hero')?.classList.add('pr-celebrate')}
  }
  function action(cmd,s,rows){
+  if(cmd==='shuffle'){
+   const el=$('#pr-shuffle');
+   if(el)el.innerHTML=twist(s,rows);
+   return;
+  }
   if(cmd==='card'){
    const panel=document.getElementById('pr-preview'),button=document.querySelector('[data-club="card"]');
    if(!panel||!button)return;
@@ -344,5 +463,5 @@ window.cupPress=(()=>{
    button.setAttribute('aria-expanded',String(!panel.hidden));
   }else step(s,rows,cmd==='play');
  }
- return {roast,bulletin,duel,tieGuide,paint,stop,action,celebrate,hal,decode,culture,awards,chaos,replay,status};
+ return {swings,shuffle,clinches,roast,bulletin,duel,tieGuide,paint,stop,action,celebrate,hal,decode,culture,awards,chaos,replay,status};
 })();

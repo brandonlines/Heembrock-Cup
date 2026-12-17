@@ -1,5 +1,12 @@
 # James Heembrock Cup
 
+## Game Day · Drama
+
+Open your submitted card and select **Game Day → Drama**. No additional SQL is required beyond the Phase 3 and 4 installation. Cup Wrapped summarizes graded picks. Heartbreak and comeback rankings use the largest chronological drops and rises in the last 100 available forecasts, including shared firsts. Changes to the field can move these percentages.
+
+Chaos samples 64 hypothetical finishes using coin flips and a random unknown title total from 20 to 90. It displays the largest sum of absolute visible rank changes. It never saves a scenario or changes scores. The graveyard waits for lockout and verified elimination. With eight or fewer games left and all entries visible, the clinch panel checks every remaining bracket for single-game guarantees, including ties. With private cards it uses the server’s full-field bounds and verified path when available. These conclusions assume the current field, unchanged official results and no future voids.
+
+
 [Open the Cup](https://www.heembrock-cup.ca/) for the 2026–27 bowl season. GitHub Pages serves the site. Supabase Postgres stores registrations, profiles, sealed entries, results, settings and past standings.
 
 ## Phases 3 and 4

@@ -17,7 +17,7 @@ test('HAL stays outside the field and follows a legal bracket',()=>{
 test('reports escape names and leave cards untouched',()=>{
  const s=league.demo();s.rows[2].name='<img onerror=alert(1)>';
  const list=league.rank(s.rows,s.winners,null),original=JSON.stringify(s);
- for(const view of ['herald','cabinet','survival','analytics','replay']){
+ for(const view of ['herald','cabinet','survival','analytics','replay','drama']){
   assert.doesNotMatch(press.paint(view,s,list),/<img|undefined|NaN/);
  }
  assert.equal(JSON.stringify(s),original);
@@ -86,4 +86,50 @@ test('weekly recap reports winner first and drops stale imported scores',()=>{
  assert.match(press.bulletin(d).body,/by 1 point\.[\s\S]*Tulsa 24–23/);
  d.winners[2]='Kennesaw State';
  assert.doesNotMatch(press.bulletin(d).body,/24–23|by 1 point/);
+});
+test('Drama measures chronological drawdowns and recoveries',()=>{
+ const e={trend:[60,80,15,75,20].map(p=>['',100,[p,0],1])};
+ const h=press.swings(e);
+ assert.equal(h.fall,65);assert.equal(h.rise,60);
+ assert.equal(press.swings({}).rise,0);
+});
+test('Chaos preserves official results, submitted cards and legal playoff paths',()=>{
+ const s=league.demo();s.winners={1:'VOID',2:'Tulsa',7:'Indiana',11:'VOID'};
+ const before=JSON.stringify(s);
+ for(const seed of [0,.99]){
+  const result=press.shuffle(s,s.rows,()=>seed);
+  assert.equal(result.rows.length,6);
+  for(const g of games.slice(1)){
+   if(s.winners[g.id])assert.equal(result.w[g.id],s.winners[g.id]);
+   else assert.ok(sides(g,result.w).includes(result.w[g.id]));
+  }
+ }
+ assert.equal(JSON.stringify(s),before);
+ s.winners={...s.rows[0].picks};
+ assert.equal(press.shuffle(s,s.rows),null);
+});
+test('clinch proofs respect hidden rivals, pool lock, a shared finish and tiebreak risk',()=>{
+ const s=league.demo();s.locked=true;s.field=2;
+ const me=s.rows[0],other={...me,mine:false,num:2,tie:70,picks:{...me.picks}};
+ const list=[me,other];
+ s.winners={...me.picks};delete s.winners[48];
+ const [a,b]=sides(games[47],s.winners);
+ me.picks[48]=a;other.picks[48]=b;
+ const proof=press.clinches(s,list,me);
+ assert.equal(proof.certain,false);
+ assert.equal(proof.triggers.length,1);assert.equal(proof.triggers[0].team,a);
+ other.picks[48]=a;
+ assert.equal(press.clinches(s,list,me).certain,false);
+ other.tie=me.tie;
+ assert.equal(press.clinches(s,list,me).certain,true);
+ s.field=3;assert.equal(press.clinches(s,list,me),null);
+ s.field=2;s.locked=false;assert.equal(press.clinches(s,list,me),null);
+});
+test('graveyard requires a verified elimination, excludes unproven zeroes and waits for lock',()=>{
+ const s=league.demo();s.rows[1].best=2;s.rows[1].wins=[0,0];s.rows[2].wins=[0,0];
+ const show=()=>press.paint('drama',s,league.rank(s.rows,s.winners,null));
+ assert.doesNotMatch(show(),/Best possible #2/);
+ s.locked=true;s.field=9;
+ assert.match(show(),/Sam.*Best possible #2/);
+ assert.doesNotMatch(show(),/Avery/);
 });

@@ -708,6 +708,11 @@ test('submission explicitly chooses sharing, then profile changes never edit pic
  assert.equal(client('leagueMode'),'number');
  await client("window.cupDayLive.action('open')");
  assert.match(client('main.innerHTML'),/Limited view/);
+ await client("window.cupDayLive.action('drama')");
+ assert.match(client('main.innerHTML'),/Cup Wrapped/);
+ await client("window.cupDayLive.action('shuffle')");
+ assert.match(client("$('#pr-shuffle').innerHTML"),/Hypothetical/);
+ assert.deepEqual((await rpc('me',{key:k})).entry,sealed);
  assert.equal(client('section'),'day');
  client("go('picks')");
  await client("submitForm({id:'identity',values:{name:'League Tester',email:'',leagueMode:'name'}})");
