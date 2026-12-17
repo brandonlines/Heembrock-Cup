@@ -157,7 +157,7 @@ test('Friday lock, commissioner override, and no changes to sealed cards',async(
 
  const script=read('docs/app.js'), html=read('docs/index.html');
  const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','cup.js','league.js','odds.js','gameday.js','app.js']);
+ assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','cup.js','league.js','odds.js','gameday.js','club.js','app.js']);
   assert.equal(read('index.html').replaceAll('"docs/','"'),html);
 async function open(invite="",saved={},mail=null){
   const nodes={};
@@ -180,6 +180,7 @@ async function open(invite="",saved={},mail=null){
       const response=mail.send(url.split('/').at(-1),JSON.parse(init.body));
       return {ok:!response.status,status:response.status||200,json:async()=>response};
     }
+    if(url==='https://test.supabase.co/rest/v1/rpc/heembrock_day')return {status:404,json:async()=>({code:'PGRST202'})};
     assert.equal(url,'https://test.supabase.co/rest/v1/rpc/heembrock');
     assert.equal(init.headers.apikey,'sb_publishable_test');
     const {payload}=JSON.parse(init.body);
@@ -198,7 +199,7 @@ async function open(invite="",saved={},mail=null){
   // Initial render precedes the first server response. Use the fixture clock there too.
   const simulated=(await db.query("select current_setting('test.cup_time') stamp")).rows[0].stamp;
   run('Date.now = () => '+Date.parse(simulated));
-  run(season);run(read('docs/history.js'));run(read('docs/cup.js'));run(read('docs/league.js'));run(read('docs/odds.js'));await run(script);
+  run(season);run(read('docs/history.js'));run(read('docs/cup.js'));run(read('docs/league.js'));run(read('docs/odds.js'));run(read('docs/club.js'));await run(script);
   assert.ok(run('connected'));return run;
  }
 test('the static frontend submits via the Supabase RPC and retrieves the same locked receipt',async()=>{
@@ -574,6 +575,9 @@ test('league visibility requires a submitted card and server lock, with named, n
  assert.equal(cRow.leagueMode,'name');
  assert.equal(before.entries.filter(e=>e.leagueMode!=='private').length,2);
  const commish=await open(a);
+ assert.match(commish("$('nav').innerHTML"),/Game Day/);
+ const draftBrowser=await open(draft);
+ assert.doesNotMatch(draftBrowser("$('nav').innerHTML"),/Game Day/);
  await commish(`adminKey=${JSON.stringify(key)};manage()`);
  await commish("openLeague('sheet','admin')");
  assert.match(commish('main.innerHTML'),/Private Captain/);
@@ -697,6 +701,10 @@ test('submission explicitly chooses sharing, then profile changes never edit pic
  const sealed=(await rpc('me',{key:k})).entry;
  assert.ok(sealed.receipt);
  assert.equal(client('leagueMode'),'number');
+ await client("window.cupDayLive.action('open')");
+ assert.match(client('main.innerHTML'),/Limited view/);
+ assert.equal(client('section'),'day');
+ client("go('picks')");
  await client("submitForm({id:'identity',values:{name:'League Tester',email:'',leagueMode:'name'}})");
  const updated=await rpc('me',{key:k});
  assert.equal(updated.leagueMode,'name');
@@ -709,4 +717,14 @@ test('submission explicitly chooses sharing, then profile changes never edit pic
  await client("go('standings');openLeague('whatif','player')");
  assert.match(client('main.innerHTML'),/No visible rivals/);
  assert.doesNotMatch(client('main.innerHTML'),/Show winning path/);
+});
+
+test('Game Day navigation is for sealed cards, ignoring bonus floors, missing and void games in streaks',async()=>{
+ const guest=await open();
+ assert.equal(guest('window.cupDayLive.allowed()'),false);
+ assert.doesNotMatch(guest("$('nav').innerHTML"),/Game Day/);
+ assert.equal(guest("window.cupDayLive.edge([[25000,4800],[25000,4850]])"),-1);
+ assert.equal(guest("window.cupDayLive.edge([[25000,4800],[25000,6500]])"),1);
+ const form=guest("window.cupDayLive.record({picks:{2:'Tulsa',3:'Buffalo',4:'Fresno State',6:'Alabama'}},{1:'X',2:'Kennesaw State',3:'Buffalo',4:'VOID',5:'UConn',6:'Alabama'})");
+ assert.equal(form.record,'2–1');assert.equal(form.streak,'W2');
 });

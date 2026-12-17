@@ -223,8 +223,9 @@ function go(page){
  if(page!=='league')league=null;
  section=page;modal.close();render();window.scrollTo(0,0)}
 function render(){
+ if(section!=='day')window.cupDayLive?.leave();
  normalize();
- $('nav').innerHTML=Object.entries({picks:'Pick sheet',standings:'Standings',history:'History',rules:'Rules'}).map(([id,label])=>`<button data-page="${id}" ${(id===section||section==='league'&&id==='standings'&&league?.source!=='admin')?'class="on" aria-current="page"':''}>${label}</button>`).join('');
+ $('nav').innerHTML=Object.entries({picks:'Pick sheet',...(window.cupDayLive?.allowed()?{day:'Game Day'}:{}),standings:'Standings',history:'History',rules:'Rules'}).map(([id,label])=>`<button ${id==='day'?'data-club="open"':'data-page="'+id+'"'} ${(id===section||section==='league'&&id==='standings'&&league?.source!=='admin')?'class="on" aria-current="page"':''}>${label}</button>`).join('');
  $('#profile').innerHTML=icon('user',17)+'<span>'+esc(API&&!key?'Join pool':card.profile.name||'My profile')+'</span>';
  $('#profile').classList.toggle('join-cta',!!API&&!key);
  $('#mode').textContent=API?(connected?'Online pool':offlineError?'Check connection':'Connecting…'):'Preview mode';
@@ -234,6 +235,7 @@ function render(){
  if(section==='rules')rulesPage();
  if(section==='standings')boardPage();
  if(section==='league')leaguePage();
+ if(section==='day')window.cupDayLive.paint();
  if(section==='admin')adminPage();
  else if(adminKey&&adminData)main.insertAdjacentHTML('afterbegin',`<div class="admin-strip"><span>${icon('cup',16)} Commissioner signed in</span><div class="flex"><button class="txtlink" data-action="admin">Manage pool</button><button data-action="logout">Sign out</button></div></div>`);
 }
@@ -494,6 +496,7 @@ function review(){
  const primary=left.length?'next':!hasTie(card.tie)?'tie':API&&!key?'join':'confirm';
  const labels={profile:'Set up profile',next:'Next unpicked game',tie:'Add tiebreaker',join:'Join pool',confirm:preview?'Save practice card':'Continue to submit'};
  show(sealed?'Entry receipt':done?'My practice card':'Review picks',`${top}
+ ${window.cupDayLive?.allowed()?'<button class="solid wide space" data-club="open">Open Game Day</button>':''}
  <button class="reviewRow space" data-action="profile"><span>Player</span><b>${esc(card.profile.name||'Guest · Private')}</b></button>
  <button class="reviewRow" data-action="tie"><span>Title game total</span><b>${hasTie(card.tie)?card.tie+' points':'Add tiebreaker'}</b></button>
  ${games.map(g=>`<button ${done||!openGame(g,submittedAt())?'disabled':''} class="reviewRow" data-jump="${g.id}"><span>${g.id}. ${esc(g.title)}${g.round==='First round'?' · '+esc(g.city.split(',')[0]):''}</span><b style="${card.picks[g.id]?'':'color:#a4520a'}">${esc(card.picks[g.id]||(openGame(g,submittedAt())?'Pick winner':creditLabel(g)))}</b></button>`).join('')}
@@ -578,12 +581,13 @@ function rulesPage(){
  const rules=[
  ['How do I enter?',`Pick the winner of every game still open. The Celebration Bowl awards an automatic bonus. Tap a selected team again to clear it. ${publicData.syncDrafts?'Join before switching devices and wait for Synced.':'Draft picks stay in this browser.'} Add a tiebreaker, then review your card. ${API?'Choose Join pool and use the shared code, or open your private card. Save your private link for later. Only an entry with a server receipt counts.':'Preview mode only saves a practice card on this device. A CSV download does not submit your entry.'}`],
  ['When do picks lock?',`The final deadline is ${cutoffText()}. A game closes at its own kickoff, even if you saved a draft earlier. A submitted card is final immediately. The commissioner can close entries early or change the deadline for everyone. Already submitted cards stay sealed. All game times use Eastern time.`],
+ ['When does Game Day open?', 'Once your submission is confirmed, open Game Day from your private card. Rank and forecasts include private entries. Comparisons show only visible entries. Sharing before lockout is optional and separate from public standings.'],
  ['What are my chances of winning?', 'After entries close, open your submitted card and choose Standings → Win chances. The model runs 50,000 finishes against every active submission, including private ones. First includes shared wins after the tiebreaker. It updates when a result is recorded or the active field changes. Private rivals stay hidden.'],
  ['Can I compare picks and try different winners?', 'Go to Standings to try a fictional league. After entries close, open your submitted card and choose Master sheet or Scenarios. Pick hypothetical winners or choose a path to first. The projection only compares visible cards. Private cards still count in official standings. Scenarios stay in this view and never change your picks or official scores.'],
  ['How does the playoff work?','Pick the four first-round winners to fill the quarterfinals. The Rose and Peach winners meet in the Orange Bowl. The Cotton and Fiesta winners meet in the Sugar Bowl. Pick the two semifinal winners and your national champion before submitting. Changing an earlier pick clears later picks that are no longer possible.'],
  ['How do I score?', 'The Saturday Celebration Bowl awards one point to every on-time entry. Each Tuesday game guarantees one point to on-time entries and pays two for a correct pick submitted before its own kickoff. All other games, including the 11 playoff games, pay one point for a correct pick submitted before kickoff. Later entries receive no points for missed regular games. There are no spreads or confidence weights. A later playoff pick still scores if that team wins the corresponding game against a different opponent. Voided games earn no points.'],
  ['What breaks a tie?', 'The closest prediction of the championship’s combined points, including overtime, wins the tie. Over and under count equally. Exact ties share the same place.'],
- ['Who can see my entry?', 'When you join with a code, your name and email go to the commissioner. A different player can use the same email with a different name. The commissioner sees submitted picks immediately. If you opt in to league sharing, other submitted players can see your picks, title prediction and win chance after entries close. You can share under a number or display name. Turning off sharing stops future access, but cannot recall copies. To appear on the public board, opt in under My profile. You can edit, opt out or delete your profile even after submitting. Deletion removes the active profile, leaving a private numbered card for scoring. A fingerprint of the original sign-up prevents duplicate registration. Deleting a profile does not delete earlier exports, backups or a Supabase verification account. Keep your link private. Anyone with it can access your card and change your profile.'],
+ ['Who can see my entry?', 'When you join with a code, your name and email go to the commissioner. A different player can use the same email with a different name. The commissioner sees submitted picks immediately. If you opt in to league sharing, other submitted players can see your picks, title prediction and win chance after entries close. You can also choose to share early with submitted players in Game Day. You can share under a number or display name. Turning off sharing stops future access, but cannot recall copies. To appear on the public board, opt in under My profile. You can edit, opt out or delete your profile even after submitting. Deletion removes the active profile, leaving a private numbered card for scoring. A fingerprint of the original sign-up prevents duplicate registration. Deleting a profile does not delete earlier exports, backups or a Supabase verification account. Keep your link private. Anyone with it can access your card and change your profile.'],
  ['How do I return to my card?', (publicData.syncDrafts?'Joined players can reopen their synced draft on another device using their private card link. Wait for Synced before leaving. If drafts conflict, compare the two copies and choose one. ':'')+'Guest picks stay in this browser. Only a receipt confirms submission. Keep the link private. The commissioner can replace lost links.'+(publicData.mailEnabled?' Verified players receive a return link and a receipt with their picks. Deadline reminders are optional. Anyone sharing the mailbox can access those cards.':'')],
  ['Where do the games and results come from?', (publicData.autoScores?'The Cup checks ESPN for matching finals. The commissioner can correct or void results. ':'The commissioner supplies the schedule and posts winners. ')+'The Cup archive uses the available initials, so different players may have the same initials. College football national champions are listed separately.']
  ];
@@ -767,6 +771,7 @@ async function submitForm(form){
 
 async function click(b){
  const d=b.dataset;
+ if(d.club)return window.cupDayLive.action(d.club);
  if(d.league)return openLeague(d.league,d.source);
  if(d.trial)return chooseTrial(+d.trial,+d.team);
  if(d.page){go(d.page);if(d.page==='standings'&&API){publicData=await api('public',{key});if(section==='standings')render()}return}
@@ -794,7 +799,7 @@ async function click(b){
  switch(d.action){
  case 'close':modal.close();break;
  case 'setup':return setup();
- case 'profile':if(section==='admin'||section==='league')go('picks');return profileForm();
+ case 'profile':if(section==='admin'||section==='league'||section==='day')go('picks');return profileForm();
  case 'join':return joinForm();
  case 'retryJoin':await sync();return joinForm();
  case 'remember':return rememberLink();

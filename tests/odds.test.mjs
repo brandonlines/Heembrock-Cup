@@ -63,6 +63,47 @@ test('server and browser use the identical 2026 snapshot and all 2,048 legal pat
  assert.ok(filtered.length>0&&filtered.every(p=>p.scores[7]==='Indiana'&&p.scores[40]==='Indiana'));
 });
 
+const installDay=()=>db.exec(read('supabase/game-day.sql').replace('clock_timestamp()>=s.cutoff',"'2026-12-17T10:00-05'::timestamptz>=s.cutoff"));
+const day=async(key,extra={})=>(await sql('select public.heembrock_day($1::jsonb) r',[JSON.stringify({season:SEASON,action:'day',key,...extra})]))[0].r;
+test('Game Day requires a submitted, active card even before close and honors early consent',async()=>{
+ await installDay();await installDay();
+ const draft=(await admin('create')).invite;
+ await db.exec('set role anon');
+ for(const k of [undefined,'bad',key,draft])assert.ok((await day(k)).error);
+ const a=cards[0].key,b=cards[1].key,c=cards[2].key;
+ const old=await api('me',{key:b});
+ assert.equal((await day(a)).rows.length,1);
+ assert.ok((await day(c,{action:'early',enabled:true,mode:'name'})).error);
+ await day(b,{action:'early',enabled:true,mode:'name'});
+ const group=await day(a);
+ assert.equal(group.field,6);assert.equal(group.rows.length,2);
+ assert.equal(group.rows.find(r=>!r.mine).name,'Sam');
+ assert.doesNotMatch(JSON.stringify(group),/Avery|receipt|email|key_hash|stamp/);
+ await day(b,{action:'early',enabled:false,mode:'name'});
+ assert.equal((await day(a)).rows.length,1);
+ assert.deepEqual((await api('me',{key:b})).entry,old.entry);
+ await db.exec('reset role');
+ await tick();
+ const f=await day(a);
+ assert.equal(f.n,50000);
+ assert.equal(f.rows[0].trend.length,1);
+ assert.equal(f.rows[0].place,1);
+ assert.deepEqual(Object.keys(f.guide),['2','3']);
+ for(const [[n,w],[m,v]] of Object.values(f.guide)){
+  assert.equal(n+m,50000);
+  assert.equal(w+v,f.rows[0].wins.reduce((a,b)=>a+b));
+ }
+ assert.ok(Math.abs(f.guide[2][0][0]/50000-.312097)<.01);
+ await score({2:'Tulsa',3:'North Texas',4:'Fresno State',5:'UConn',6:'Alabama'});
+ await tick();
+ const next=await day(a);
+ assert.equal(next.rows[0].trend.length,2);
+ assert.equal(next.rows[0].previous,1);
+ assert.ok(next.guide[7][0][0]>0);
+ await score({});
+});
+
+
 test('50,000 finishes include private cards, honor lockout and closely agree across independent RNGs',async()=>{
  await score(demo.winners);
  assert.deepEqual((await admin()).forecast,{});
@@ -99,7 +140,7 @@ test('50,000 finishes include private cards, honor lockout and closely agree acr
  const privateView=await api('league',{key:cards[2].key});
  assert.equal(privateView.rows.length,6);
  await tick();assert.deepEqual((await admin()).forecast,f);
- await db.exec(setup);assert.deepEqual((await admin()).forecast,f);
+ await db.exec(setup);await installDay();assert.deepEqual((await admin()).forecast,f);
  await close(false);
  assert.equal((await api('public',{key:cards[2].key})).mine.forecast,null);
  await close(true);
@@ -114,10 +155,17 @@ test('official outcomes, corrected results and exclusion invalidate old percenta
  await tick();
  const a=await admin();
  assert.equal(a.forecast.n,1);
+ const finalDay=await day(cards[0].key);
+ assert.equal(finalDay.rows.length,5);
+ assert.equal(finalDay.rows.find(e=>e.mine).place,1);
+ assert.equal(finalDay.guide,null);
+ assert.equal(finalDay.locked,true);
+ for(const e of a.entries)assert.ok(!JSON.stringify(finalDay).includes(e.id));
  const id=a.entries.find(e=>e.receipt===cards[0].receipt).id;
  assert.deepEqual(a.forecast.counts[id],[1,0]);
  assert.equal(a.entries.find(e=>e.id===id).points,50);
  await update('exclude',{id,excluded:true});
+ assert.ok((await day(cards[0].key)).error);
  assert.deepEqual((await admin()).forecast,{});
  await tick();
  assert.equal((await admin()).forecast.counts[id],undefined);

@@ -2,6 +2,14 @@
 
 [Open the Cup](https://www.heembrock-cup.ca/) for the 2026–27 bowl season. GitHub Pages serves the site. Supabase Postgres stores registrations, profiles, sealed entries, results, settings and past standings.
 
+## Game Day
+
+For an existing pool with the win probability engine, run [game-day.sql](supabase/game-day.sql) once in Supabase SQL Editor. This adds a private forecast history, extends the existing minute job, and adds the submitted-card endpoint. It does not modify entries. If reinstalling setup.sql later, rerun game-day.sql last to restore the extended worker and permissions. Allow two minutes for the initial calculation.
+
+After submitting, open the private card and choose **Game Day**. The server checks for an active submission on every request. The original master sheet and scenario unlock remain unchanged. Shared entries become visible at pool close. To opt in earlier, choose numbered or named sharing in My profile, then **Share my picks early**. Changing sharing mode resets early consent. A private link grants access to one card. Separate registrations and screenshots are still possible.
+
+The dashboard includes all active entries in rank and win estimates. Rivalries, pick splits and TV use only visible rows. History starts at installation, shows up to 100 forecasts, and includes changes to the field. Arrows compare ranks with the previous distinct result. The guide compares first-place finishes including ties conditional on either team winning on the next unsettled Eastern game date. Highlights use a two-standard-error noise filter with a 0.1 percentage point minimum. This is a simulation heuristic. TV rotates every 11 seconds. Only share your screen with other authorized participants.
+
 ## Win chances
 
 **Standings → Try a sample league → Win chances** works now with fictional cards. The commissioner sees the active field under **Commissioner → League picks → Win chances**. Once entries close, a participant opens their private card and selects **Standings → Win chances**. A private player always sees their own chances. Other players can see the odds of cards shared with the league. Anonymous visitors receive no odds.
