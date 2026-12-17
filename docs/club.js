@@ -19,7 +19,7 @@ window.cupDayLive=(()=>{
  }
  function leave(){
   if(!snap&&!timer)return;
-  sequence++;snap=null;view='home';rival=chart=undefined;if(timer)stopTV();
+  window.cupPress?.stop();sequence++;snap=null;view='home';rival=chart=undefined;if(timer)stopTV();
  }
  function stopTV(){
   clearInterval(timer);timer=null;
@@ -53,9 +53,15 @@ window.cupDayLive=(()=>{
    if(token!==key||seq!==sequence||section!==prior||!allowed())return;
    if(background&&JSON.stringify(data)===JSON.stringify(snap))return;
    if(snap&&JSON.stringify(data.rows.map(e=>[e.num,e.name,e.picks]))!==JSON.stringify(snap.rows.map(e=>[e.num,e.name,e.picks])))rival=chart=undefined;
+   const priorSnapshot=snap;
    snap=data;
    if(prior!=='day')go('day');
-   else{paint();if(timer)showSlide();else if(!background)toast(change?'Sharing updated':'Game Day refreshed')}
+   else{
+    paint();
+    if(timer)showSlide();
+    else if(!background)toast(change?'Sharing updated':'Game Day refreshed');
+    if(!timer)window.cupPress?.celebrate(priorSnapshot,data,rows());
+   }
   }catch(err){
    if(token!==key||seq!==sequence||section!==prior)return;
    if(section==='day')go('picks');
@@ -136,14 +142,16 @@ window.cupDayLive=(()=>{
   const list=rows(),me=list.find(e=>e.mine);
   const result=snap.n===1&&me.wins?(me.wins[0]?'Winner':me.wins[1]?'Shared first':'Outside first'):null;
   const stats=[['Rank',place(me)?'#'+place(me):'—'],['Points',me.points],['Record',me.record],['Streak',me.streak],['Points left',me.ceiling-me.points]];
-  const views={home:'Overview',rivals:'Rivalries',votes:'Pick splits',table:'Rankings'};
+  window.cupPress?.stop();
+  const extra=window.cupPress?{herald:'Herald',cabinet:'Trophies',survival:'Survival',analytics:'Matchups',replay:'Replay'}:{};
+  const views={home:'Overview',rivals:'Rivalries',votes:'Pick splits',table:'Rankings',...extra};
   main.innerHTML=`<section class="section gd"><div class="between"><h1>Game Day</h1><div class="flex">${btn('refresh','Refresh','txtlink')}${btn('tv','TV mode')}</div></div>
   <div class="gd-hero"><div><small>JAMES HEEMBROCK CUP · ${snap.field} ENTRIES</small><strong>${result||chance(me.wins,snap.n)}</strong>${result?'Final result':'Your chance of first'}</div>
   <div class="gd-stats">${stats.map(([k,v])=>`<div><b>${v}</b>${k}</div>`).join('')}</div></div>
   ${note(snap.rows.length+' of '+snap.field+' cards visible · '+(snap.n===50000?'50,000 simulations across the full field':snap.n===1?'Final results':snap.legacy?'Limited view':'Forecast updating')+' · Refreshes every minute')}
   ${sharing()}
   <div class="gd-tabs">${Object.entries(views).map(([id,t])=>`<button data-club="${id}" aria-pressed="${view===id}">${t}</button>`).join('')}</div>
-  ${view==='home'?`<div class="gd-grid">${rooting()}${trend(list,me)}</div>`:`<div class="gd-card">${view==='rivals'?compare(list,me):view==='votes'?distribution(list,me):'<h2>Rankings</h2>'+board(list)+note('Arrows compare full-field places with the previous recorded result. Only visible cards appear here.')}</div>`}
+  ${Object.hasOwn(extra,view)?window.cupPress.paint(view,snap,list):view==='home'?`<div class="gd-grid">${rooting()}${trend(list,me)}</div>`:`<div class="gd-card">${view==='rivals'?compare(list,me):view==='votes'?distribution(list,me):'<h2>Rankings</h2>'+board(list)+note('Arrows compare full-field places with the previous recorded result. Only visible cards appear here.')}</div>`}
   ${note('Records and streaks use settled picks in schedule order. Automatic bonuses, missed picks and void games are excluded.')}</section>`;
  }
  function showSlide(){
@@ -172,6 +180,7 @@ window.cupDayLive=(()=>{
  function action(cmd){
   if(cmd==='open')return load();
   if(!allowed()||section!=='day'||!snap)return;
+  if(['card','play','scrub'].includes(cmd))return window.cupPress.action(cmd,snap,rows());
   if(cmd==='exit')return stopTV();
   if(cmd==='next'){slide++;return showSlide()}
   if(cmd==='tv')return startTV();
@@ -179,6 +188,9 @@ window.cupDayLive=(()=>{
   if(cmd==='share')return load(false,{mode:snap.mode,enabled:!snap.early});
   view=cmd;paint();
  }
+ document.addEventListener('input',e=>{
+  if(e.target.id==='pr-progress'&&section==='day'&&view==='replay')action('scrub');
+ });
  document.addEventListener('change',e=>{
   if(section!=='day'||!snap)return;
   if(e.target.id==='gd-rival')rival=+e.target.value;

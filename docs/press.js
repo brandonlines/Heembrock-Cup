@@ -1,0 +1,244 @@
+'use strict';
+// Derive stories only from the submitted player's authorized snapshot.
+window.cupPress=(()=>{
+ const bowls=games.slice(1),cfp=bowls.filter(g=>g.round);
+ const played=(g,w)=>w[g.id]&&w[g.id]!=='VOID';
+ const won=(e,g,w)=>!!e.picks[g.id]&&e.picks[g.id]===w[g.id];
+ const game=g=>esc(g.round==='First round'?'CFP · '+g.city.split(',')[0]:g.title);
+ const name=e=>e.mine?'You':esc(e.name||'Entry '+e.num)+(e.name?' · #'+e.num:'');
+ const rate=([,n,[a,b]])=>100*(a+b)/n;
+ const shift=e=>e.trend?.length>1?rate(e.trend.at(-1))-rate(e.trend.at(-2)):0;
+ const pct=(v,n)=>esc(cupOdds.pct(v,n));
+ const note=t=>'<p class="gd-note">'+t+'</p>';
+ const box=(t,b)=>'<section class="gd-card"><h2>'+t+'</h2>'+b+'</section>';
+ const line=(l,r)=>'<div class="pr-line"><span>'+l+'</span><b>'+r+'</b></div>';
+ const detail=(t,b)=>'<details><summary>'+t+'</summary>'+b+'</details>';
+ const button=(k,t)=>'<button class="outline" data-club="'+k+'">'+t+'</button>';
+ const grid=(a,b)=>'<div class="gd-grid"><div>'+a+'</div><div>'+b+'</div></div>';
+ const banner=(a,b,c)=>'<div class="pr-ticket"><small>'+a+'</small><h2>'+b+'</h2><p>'+c+'</p></div>';
+ let robot,timer;
+ // Maximize expected correct calls over the legal pregame brackets.
+ function hal(){
+  if(robot)return robot;
+  const {paths}=cupOdds.branches({}),mass={};let prev=0,high=-1,picks;
+  for(const path of paths){
+   for(const [id,team] of Object.entries(path.scores)){
+    const k=id+'/'+team;mass[k]=(mass[k]||0)+path.mass-prev;
+   }
+   prev=path.mass;
+  }
+  for(const {scores} of paths){
+   const expected=Object.entries(scores).reduce((v,[i,t])=>v+mass[i+'/'+t],0);
+   if(expected>high){picks={...scores};high=expected}
+  }
+  cupModel.fixed.forEach((id,j)=>picks[id]=games[id-1].sides[Number(cupModel.p[j]<500000)]);
+  return robot={num:0,name:'HAL Heembrock 9000',picks,tie:0};
+ }
+ function decode(bits,w){
+  const chosen={...w};if(!bits)return chosen;
+  cupModel.fixed.forEach((i,j)=>{if(!chosen[i])chosen[i]=games[i-1].sides[bits[j]==='1'?0:1]});
+  for(const g of cfp)if(!chosen[g.id]){
+   const offset=72+(g.id<=10?0:g.id<=41?12:g.id<=47?24:36);
+   chosen[g.id]=sides(g,chosen).find(t=>bits[offset+cupModel.teams.indexOf(t)]==='1');
+  }
+  return chosen;
+ }
+ function culture(list,w){
+  const votes=bowls.map(g=>{
+   const players=list.filter(e=>e.picks[g.id]),counts=new Map();
+   for(const e of players){const t=e.picks[g.id];counts.set(t,(counts.get(t)||0)+1)}
+   return {g,n:players.length,counts,top:Math.max(0,...counts.values()),hits:counts.get(w[g.id])||0};
+  });
+  return list.map(e=>{
+   const picked=votes.filter(x=>x.n>1&&e.picks[x.g.id]&&2*x.top>x.n);
+   const same=picked.filter(x=>x.counts.get(e.picks[x.g.id])===x.top).length;
+   const rare=votes.filter(x=>x.n>1&&won(e,x.g,w));
+   const common=bowls.filter(g=>e.picks[g.id]);
+   const model=common.filter(g=>e.picks[g.id]===hal().picks[g.id]).length;
+   const style=model/common.length>=.75?'The favourite backer':model/common.length<.5?'The upset hunter':'The free thinker';
+   let hit=0,miss=0,h=0,m=0;
+   for(const g of common.filter(g=>played(g,w))){
+    if(won(e,g,w)){hit=Math.max(hit,++h);m=0}else{miss=Math.max(miss,++m);h=0}
+   }
+   return {...e,count:picked.length,agreement:same/picked.length,style,hit,miss,
+    lone:rare.filter(x=>x.hits===1),diamond:rare.find(x=>10*x.hits<x.n)};
+  });
+ }
+ function awards(s,list,e,clock=Date.now()){
+  const trend=e.trend||[],final=s.n===1;
+  let jump=false,king=false,start;
+  for(let i=0;i<trend.length;i++){
+   const t=trend[i],when=Date.parse(t[0]);
+   if(t[3]===1)start??=when;else start=null;
+   const end=trend[i+1]?Date.parse(trend[i+1][0]):final?when:clock;
+   if(start!=null&&end-start>=5*86400000)king=true;
+   if(trend.slice(0,i).some(v=>when-Date.parse(v[0])<=86400000&&rate(t)-rate(v)>=15))jump=true;
+  }
+  const champ=e.picks[48],lost=cfp.some(g=>played(g,s.winners)&&sides(g,s.winners).includes(champ)&&s.winners[g.id]!==champ);
+  const titles=(s.honours?.titles||0)+Number(final&&e.place===1);
+  return [
+   ['🔮','The Oracle','10 correct picks in a row',e.hit>=10],
+   ['🐑','The Sheep','Highest visible majority agreement across 10+ decisions',e.count>=10&&!list.some(x=>x.count>=10&&x.agreement>e.agreement)],
+   ['🐺','Lone Wolf','Only correct visible pick among two or more votes',e.lone.length>0],
+   ['🧊','Ice Age','Five misses in a row',e.miss>=5],
+   ['💎','Diamond Hands','Correct with under 10% of visible votes',!!e.diamond],
+   ['🚀','To the Moon','Gain 15 percentage points within 24 hours',jump],
+   ['💀','Bracket Funeral','Your champion is out',lost],
+   ['👑','King of the Hill','Hold first for 120 hours of recorded history',king],
+   ['🪦','Dead Man Walking','No path to first after lockout',s.locked&&e.best>1&&!final],
+   ['🐐','The GOAT','Two titles across verified final seasons',titles>=2],
+   ['🤡','Administrative Malpractice','Commissioner in last place at the finish',!!s.honours?.commissioner&&final&&s.field>1&&s.lab?.last===1&&e.place>1]
+  ];
+ }
+ function herald(s,list,me){
+  const w=s.winners,finals=bowls.filter(g=>played(g,w)),dates=[...new Set(finals.map(g=>g.day))].reverse();
+  const latest=finals.at(-1),date=g=>dateText(kickoff(g),{month:'short',day:'numeric'});
+  function recap(d){
+   return finals.filter(g=>g.day===d).map(g=>{
+    const voters=list.filter(e=>e.picks[g.id]),right=voters.filter(e=>won(e,g,w)),detail=s.details?.[g.id];
+    const score=detail?.winner===w[g.id]?' · '+esc(detail.x)+'–'+esc(detail.y):'';
+    const call=right.length===1&&voters.length>1?'Lone Wolf · '+name(right[0])+' called it.':
+     !right.length&&voters.length?'A clean sweep for the wrong side.':voters.length>1&&right.length===voters.length?'Everyone saw it coming.':'';
+    return '<article><small>'+game(g)+score+'</small><h3>'+esc(w[g.id])+' wins'+(won(me,g,w)?' · ✓':'')+'</h3>'+call+note(voters.length?right.length+' of '+voters.length+' visible picks correct.':'No eligible visible picks.')+'</article>';
+   }).join('');
+  }
+  const swings=list.filter(e=>Math.abs(shift(e))>=.05).sort((a,b)=>Math.abs(shift(b))-Math.abs(shift(a)));
+  const star=swings[0],swing=star?shift(star):0;
+  const title=Math.abs(swing)>=1?name(star)+(swing>0?' on the rise':' on the ropes'):latest?esc(w[latest.id])+' wins the '+game(latest):'The field takes shape';
+  const blurb=Math.abs(swing)>=1?'Cup chances '+(swing>0?'climbed ':'fell ')+Math.abs(swing).toFixed(1)+' percentage points in the latest forecast.':finals.length+' of 47 pickable games decided. '+s.field+' entries in the race.';
+  return '<div class="pr-paper"><small>THE BOWL SEASON EDITION · '+(latest?date(latest):'PREVIEW')+'</small><div>The Heembrock Herald</div><h2>'+title+'</h2><p>'+blurb+'</p></div>'+
+   grid(box('Daily recap',latest?recap(dates[0])+dates.slice(1).map(d=>detail(date(finals.find(g=>g.day===d)),recap(d))).join(''):note('Waiting for the first final.')),
+    box('Biggest movers',swings.slice(0,5).map(e=>line(name(e),(shift(e)>0?'+':'')+shift(e).toFixed(1)+' pp')).join('')+note('Percentage point changes between the latest two forecasts. New entries can move the odds.'))+
+    box('Lone Wolves',list.filter(e=>e.lone.length).map(e=>line(name(e),e.lone.map(x=>esc(w[x.g.id])).join(', '))).join('')||note('No solo calls yet.'))+
+    box('Picking personalities',list.map(e=>line(name(e),e.style)).join('')+note('Favourite backers match at least 75% of HAL’s picks. Upset hunters match under half.')));
+ }
+ function cabinet(s,list,me){
+  const all=awards(s,list,me),n=all.filter(a=>a[3]).length;
+  return banner('Your player profile',me.style,n+' of 11 badges · Best run '+me.hit+' · '+me.lone.length+' solo calls<br>'+button('card','Save scorecard PNG'))+
+   note('Saves an anonymous graphic on this device. No private link or rival picks.')+
+   '<div class="pr-awards">'+all.sort((a,b)=>Number(b[3])-Number(a[3])).map(([icon,t,desc,on])=>'<div class="'+(on?'earned':'')+'"><span>'+icon+'</span><small>'+(on?'EARNED':'LOCKED')+'</small><h3>'+t+'</h3><p>'+desc+'</p></div>').join('')+'</div>'+
+   note('Badges reflect current results and sharing. Historical titles and commissioner status require a confirmed link. Time-based badges use available forecast history.');
+ }
+ function scorecard(s,list,me){
+  const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=1000;
+  const ctx=canvas.getContext('2d'),gold='#ffcd64';
+  function text(t,x,y,size,color='#f9fff5'){ctx.fillStyle=color;ctx.font='bold '+size+'px system-ui';ctx.fillText(t,x,y,1050)}
+  const fill=ctx.createLinearGradient(0,0,1200,1000);fill.addColorStop(0,'#082822');fill.addColorStop(1,'#105544');
+  ctx.fillStyle=fill;ctx.fillRect(0,0,1200,1000);ctx.strokeStyle=gold;ctx.lineWidth=4;ctx.strokeRect(32,32,1136,936);
+  text('JAMES HEEMBROCK CUP    /    2026–27',80,130,42,gold);
+  text(me.style,80,270,90);text((me.place?'#'+me.place:'Rank pending')+'   ·   '+me.points+' PTS',80,455,116);
+  text(me.record+' record    /    '+me.hit+' best streak',80,560,52);
+  text(me.wins?cupOdds.pct(me.wins[0]+me.wins[1],s.n)+' chance of first':'Forecast pending',80,660,48,gold);
+  const earned=awards(s,list,me).filter(a=>a[3]);
+  text(earned.length+' badges earned',80,805,45);
+  text(earned.map(a=>a[1]).slice(0,3).join('   ·   ')||'Bowl season is underway',80,885,38);
+  const a=document.createElement('a');a.download='Heembrock-Cup-scorecard.png';a.href=canvas.toDataURL('image/png');a.click();
+ }
+ function status(e,final){
+  if(final)return e.place===1?'Winner':'Finished';
+  if(e.best===1||e.wins?.some(Boolean))return 'Alive';
+  return e.best>1?'Eliminated':'Unverified';
+ }
+ function survival(s,list,me){
+  const a=s.lab,n=s.n,final=n===1;
+  const intro=banner('Full field · '+s.field+' cards',status(me,final),s.locked?'Official results fixed · ties count as first':'Provisional while more cards can enter');
+  const board=box('Survival tracker',list.map(e=>line(name(e),status(e,final))).join('')+note('A 0% forecast alone never means elimination. Unverified means the exact search is pending or too many missed games are still unsettled.'));
+  if(!a||!n)return intro+note(!s.edition?'The commissioner needs the updated game-day.sql for full-field finishes.':'Waiting for the full-field calculation. This page refreshes every minute.')+board;
+  const foe=list.find(e=>e.num===a.nemesis?.[0]);
+  const stats='<div class="pr-stats">'+[
+   ['First incl. ties',pct(a.firsts,n)],['Top three',pct(a.podium,n)],['Last incl. ties',pct(a.last,n)],
+   ['Expected rank',a.avgRank],['Expected points',a.avgPts],['Possible rank',a.best?'#'+a.best+' – #'+a.worst:'Pending']
+  ].map(([l,x])=>'<div><small>'+l+'</small><strong>'+x+'</strong></div>').join('')+'</div>';
+  const hist=box('Where you finish',Object.entries(a.hist).map(([k,v])=>'<div class="gd-bar"><span>Place '+k+'</span><meter min="0" max="'+n+'" value="'+v+'"></meter><b>'+pct(v,n)+'</b></div>').join('')+note(final?'Final standings with tiebreak applied.':'50,000 simulated finishes. Possible ranks separately check legal playoff paths and tiebreaks, assuming remaining games are played.'));
+  const path=decode(a.route,s.winners);
+  const route=a.route&&!final?box('Championship path',detail('One path to first',note('These results together secure at least a tie. Other paths may work.')+bowls.filter(g=>!s.winners[g.id]).map(g=>line(game(g),esc(path[g.id]))).join('')+(s.winners[48]!=='VOID'?line('Championship total',s.total??me.tie):''))):'';
+  const nemesis=box('Nemesis',a.nemesis?line(foe?name(foe):'Private rival',pct(a.nemesis[1],n))+note('Most often the only player ahead of you. Share of all finishes, including those where you tied for second.'):note('No single rival stood between you and first in the sampled finishes.'));
+  const missed=bowls.filter(g=>played(g,s.winners)&&me.picks[g.id]&&!won(me,g,s.winners));
+  const eligible=missed.filter(g=>!g.round||(sides(g,{...s.winners,...me.picks}).includes(s.winners[g.id])&&!cfp.some(x=>x.sides.includes(g.id)&&me.picks[x.id]===me.picks[g.id])));
+  const regret=box('Regret calculator',!missed.length?note('No missed calls yet.'):line('Actual card',pct(a.firsts,n))+line('One extra point',pct(a.extra,n))+note('Every isolated correction is worth one point, including a missed Tuesday bonus. All other picks and results stay fixed.')+
+    detail(eligible.length+' single changes tied for biggest impact',eligible.map(g=>line(game(g),esc(me.picks[g.id])+' → '+esc(s.winners[g.id]))).join('')||note('No isolated edits are possible.'))+
+    (missed.length>eligible.length?note('Excluded '+(missed.length-eligible.length)+' playoff misses that require a different bracket.'):''));
+  return intro+stats+grid(hist+route+nemesis,board+regret);
+ }
+ function chaos(list,s){
+  const start=poolLeague.rank(list,s.winners,s.total),rows=[];
+  for(const g of bowls){
+   if(s.winners[g.id])continue;
+   const teams=sides(g,s.winners);if(!teams.every(Boolean))continue;
+   for(const t of teams){
+    const after=poolLeague.rank(list,{...s.winners,[g.id]:t},s.total);
+    const delta=after.map(e=>Math.abs(start.find(x=>x.num===e.num).rank-e.rank));
+    rows.push({t,g,shift:delta.reduce((a,b)=>a+b,0),moved:delta.filter(Boolean).length});
+   }
+  }
+  return rows.sort((a,b)=>b.shift-a.shift).filter(a=>a.shift).slice(0,4);
+ }
+ function analytics(s,list,me){
+  const dna=list.filter(e=>!e.mine).map(e=>{
+   const overlap=bowls.filter(g=>e.picks[g.id]&&me.picks[g.id]);
+   return {e,n:overlap.length,hits:overlap.filter(g=>e.picks[g.id]===me.picks[g.id]).length};
+  }).filter(x=>x.n).sort((a,b)=>b.hits/b.n-a.hits/a.n);
+  const matchups=box('Picking DNA',dna.length?dna.map((x,i)=>line(name(x.e)+(i===0?' · Closest':i===dna.length-1?' · Furthest':''),x.hits+'/'+x.n+' alike')).join('')+note('Agreement on games both players picked.'):note('Waiting for another shared card.'));
+  const changes=chaos(list,s);
+  const meter=box('Chaos meter',changes.map(({g,t,shift,moved})=>line(esc(t)+' wins · '+game(g),shift+' places / '+moved+' players')).join('')+note(changes.length?'Total absolute rank changes among visible cards if that result alone is added now.':'No single known matchup moves the visible order yet.'));
+  const bot=hal(),common=bowls.filter(g=>me.picks[g.id]);
+  const score=(e,other)=>bowls.filter(g=>other.picks[g.id]&&played(g,s.winners)&&won(e,g,s.winners)).length;
+  const duel=box('You vs. HAL Heembrock 9000','<div class="gd-pair"><div>You<b>'+score(me,me)+' right</b></div><div>HAL<b>'+score(bot,me)+' right</b></div></div>'+
+   note('Only games you both picked. HAL uses the December 12 model and a legal playoff bracket chosen for expected points. It has no official entry.')+
+   detail('Compare visible cards',list.map(e=>line(name(e),score(e,e)+' vs HAL '+score(bot,e))).join(''))+
+   detail('See HAL’s picks',common.filter(g=>s.locked||s.winners[g.id]).map(g=>line(game(g),esc(bot.picks[g.id])+(bot.picks[g.id]===me.picks[g.id]?' ✓':''))).join('')+(!s.locked?note('Future model picks appear after pool lockout.'):'')));
+  return grid(duel+meter,matchups);
+ }
+ function stop(){if(timer)clearInterval(timer);timer=null}
+ function replay(s,list,count){
+  const results=bowls.filter(g=>s.winners[g.id]);
+  const ranked=i=>poolLeague.rank(list,{...(s.winners[1]?{1:s.winners[1]}:{}),...Object.fromEntries(results.slice(0,i).map(g=>[g.id,s.winners[g.id]]))},i&&results[i-1].id===48?s.total:null);
+  const current=ranked(count),prev=ranked(Math.max(0,count-1)),g=results[count-1];
+  const headline=g?game(g)+' · '+esc(s.winners[g.id]):'Opening bonuses';
+  return '<h3>'+headline+'</h3>'+current.map(e=>{
+   const delta=prev.find(p=>p.num===e.num).rank-e.rank;
+   return '<div class="pr-racer" style="--jump:'+delta*46+'px"><b>#'+e.rank+'</b><span>'+name(e)+'</span><em>'+(delta>0?'▲ '+delta:delta<0?'▼ '+(-delta):'')+'</em><b>'+e.points+' pts</b></div>';
+  }).join('');
+ }
+ function replayPanel(s,list){
+  const n=bowls.filter(g=>s.winners[g.id]).length;
+  return box('Season replay',note('Results in kickoff order using today’s visible field. Guaranteed bonuses start on the board.')+
+   '<div class="pr-controls">'+button('play','Play')+'<input aria-label="Replay progress" id="pr-progress" type="range" min="0" max="'+n+'" value="0"><output id="pr-count">0 / '+n+'</output></div><div id="pr-race">'+replay(s,list,0)+'</div>');
+ }
+ function step(s,list,play){
+  const input=$('#pr-progress'),b=$('[data-club="play"]');if(!input)return;
+  function pause(){stop();b.textContent='Play'}
+  function draw(){
+   if(!input.isConnected)return pause();
+   $('#pr-race').innerHTML=replay(s,list,+input.value);
+   $('#pr-count').textContent=input.value+' / '+input.max;
+   if(input.value===input.max)pause();
+  }
+  if(!play){pause();return draw()}
+  if(timer)return pause();
+  if(+input.max===0)return;
+  if(input.value===input.max)input.value=0;
+  b.textContent='Pause';draw();
+  timer=setInterval(()=>{input.value=+input.value+1;draw()},1800);
+ }
+ function paint(view,s,rows){
+  stop();
+  const list=culture(rows,s.winners),me=list.find(e=>e.mine);
+  const content={herald,cabinet,survival,analytics,replay:replayPanel}[view](s,list,me);
+  return '<div class="pr-content">'+content+note('Stories, comparisons, votes and replay use visible entries only. Full-field forecasts include private cards.')+'</div>';
+ }
+ function celebrate(prev,s,rows){
+  if(!prev||!s.n||!rows.length)return;
+  const old=culture(prev.rows,prev.winners),now=culture(rows,s.winners),mine=now.find(e=>e.mine),before=old.find(e=>e.mine);
+  if(!before)return;
+  const had=awards(prev,old,before),earned=awards(s,now,mine).filter((a,i)=>a[3]&&!had[i][3]);
+  const message=earned.length?'Badge earned · '+earned.map(a=>a[1]).join(', '):before.place>1&&mine.place===1?'You took first place!':'';
+  if(message){toast(message);$('.gd-hero')?.classList.add('pr-celebrate')}
+ }
+ function action(cmd,s,rows){
+  if(cmd==='card'){
+   const list=culture(rows,s.winners);scorecard(s,list,list.find(e=>e.mine));
+  }else step(s,rows,cmd==='play');
+ }
+ return {paint,stop,action,celebrate,hal,decode,culture,awards,chaos,replay,status};
+})();

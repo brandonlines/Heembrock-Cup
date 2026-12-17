@@ -157,7 +157,7 @@ test('Friday lock, commissioner override, and no changes to sealed cards',async(
 
  const script=read('docs/app.js'), html=read('docs/index.html');
  const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','cup.js','league.js','odds.js','gameday.js','club.js','app.js']);
+ assert.deepEqual(scripts.map(src=>src.split('?')[0]),['config.js','season.js','history.js','cup.js','league.js','odds.js','gameday.js','press.js','club.js','app.js']);
   assert.equal(read('index.html').replaceAll('"docs/','"'),html);
 async function open(invite="",saved={},mail=null){
   const nodes={};
@@ -199,7 +199,7 @@ async function open(invite="",saved={},mail=null){
   // Initial render precedes the first server response. Use the fixture clock there too.
   const simulated=(await db.query("select current_setting('test.cup_time') stamp")).rows[0].stamp;
   run('Date.now = () => '+Date.parse(simulated));
-  run(season);run(read('docs/history.js'));run(read('docs/cup.js'));run(read('docs/league.js'));run(read('docs/odds.js'));run(read('docs/club.js'));await run(script);
+  run(season);run(read('docs/history.js'));run(read('docs/cup.js'));run(read('docs/league.js'));run(read('docs/odds.js'));run(read('docs/press.js'));run(read('docs/club.js'));await run(script);
   assert.ok(run('connected'));return run;
  }
 test('the static frontend submits via the Supabase RPC and retrieves the same locked receipt',async()=>{

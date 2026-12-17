@@ -2,6 +2,15 @@
 
 [Open the Cup](https://www.heembrock-cup.ca/) for the 2026–27 bowl season. GitHub Pages serves the site. Supabase Postgres stores registrations, profiles, sealed entries, results, settings and past standings.
 
+## Phases 3 and 4
+
+Run the updated [game-day.sql](supabase/game-day.sql) once, including if Phase 2 is installed. It preserves submissions, consent and history. The additional private job `cup-insights-2026` runs once a minute after the regular forecast is ready and skips unchanged inputs. Allow about three minutes. Check both jobs in Supabase Cron. All five tabs require an active submitted card.
+
+- **Herald** summarizes visible picks and results. **Trophies** computes awards from visible cards, up to 100 forecasts and official results. Scorecard PNGs are generated locally. Awards can change following corrections or sharing changes.
+- **Survival** counts ties at first, third and last. It uses 50,000 projected finishes or one final result. A separate search considers legal playoff brackets and favorable or unfavorable independent bowls. More than six unresolved missed independent games with rival votes defers the exact range. A zero forecast alone never proves elimination. The nemesis is the sole rival ahead most often. Regret measures a single point holding all other predictions fixed.
+- **Matchups** measures visible rank swings and agreement. HAL is a fictional benchmark maximizing expected correct picks using the December 12 pregame model. **Replay** reconstructs the visible field in schedule order.
+- Optional commissioner and career badges require verified links. In SQL Editor use `select heembrock_private.set_honours('Card XXXXXXXX',true,null);` with the exact commissioner roster label. The last argument may be the quoted private archive player number. Use false for other players. This grants no access. Only verified final seasons count. Never match by initials alone.
+
 ## Game Day
 
 For an existing pool with the win probability engine, run [game-day.sql](supabase/game-day.sql) once in Supabase SQL Editor. This adds a private forecast history, extends the existing minute job, and adds the submitted-card endpoint. It does not modify entries. If reinstalling setup.sql later, rerun game-day.sql last to restore the extended worker and permissions. Allow two minutes for the initial calculation.

@@ -11,7 +11,7 @@ const {cupOdds,cupModel,poolLeague,games,sides,SEASON,DEADLINE,leagueAdminData}=
 const demo=poolLeague.demo();
 const db=new PGlite();
 const sql=async(q,args=[])=>(await db.query(q,args)).rows;
-const tick=()=>db.exec('select heembrock_private.odds_tick()');
+const tick=()=>db.exec('select heembrock_private.odds_tick(); select heembrock_private.insights_tick()');
 const setup=read('supabase/setup.sql').replaceAll('clock_timestamp()',"'2026-12-11T20:00:00-05:00'::timestamptz");
 let key;
 const api=async(action,data={})=>{
@@ -87,6 +87,12 @@ test('Game Day requires a submitted, active card even before close and honors ea
  const f=await day(a);
  assert.equal(f.n,50000);
  assert.equal(f.rows[0].trend.length,1);
+ assert.equal(Object.values(f.lab.hist).reduce((a,b)=>a+b,0),50000);
+ assert.equal(f.lab.route.length,120);
+ assert.equal(f.lab.best,1);
+ assert.equal(f.lab.worst,6);
+ assert.equal(f.lab.rivals,undefined);
+ assert.ok(f.lab.extra>=f.lab.firsts);
  assert.equal(f.rows[0].place,1);
  assert.deepEqual(Object.keys(f.guide),['2','3']);
  for(const [[n,w],[m,v]] of Object.values(f.guide)){
@@ -159,6 +165,11 @@ test('official outcomes, corrected results and exclusion invalidate old percenta
  assert.equal(finalDay.rows.length,5);
  assert.equal(finalDay.rows.find(e=>e.mine).place,1);
  assert.equal(finalDay.guide,null);
+ assert.equal(finalDay.lab.avgPts,50);
+ assert.equal(finalDay.lab.best,1);
+ assert.equal(finalDay.lab.worst,1);
+ assert.equal(finalDay.lab.podium,1);
+ assert.equal(finalDay.lab.last,0);
  assert.equal(finalDay.locked,true);
  for(const e of a.entries)assert.ok(!JSON.stringify(finalDay).includes(e.id));
  const id=a.entries.find(e=>e.receipt===cards[0].receipt).id;
