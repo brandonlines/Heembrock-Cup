@@ -278,7 +278,7 @@ function render(){
  const change=$('#viewMode');
  change.textContent=simple?'Full view':'Simple view';
  change.setAttribute?.('aria-label',simple?'Full view':'Simple view');
- $('#viewHelp').textContent=simple?'Prefer all the features?':'Want just the basics?';
+ $('#viewHelp').textContent=simple?'Show all games and features':'Larger text · One game at a time';
  $('#viewBar').hidden=section==='admin';
 
  if(section!=='day')window.cupDayLive?.leave();
