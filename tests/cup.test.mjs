@@ -750,3 +750,33 @@ test('Game Day navigation is for sealed cards, ignoring bonus floors, missing an
  const form=guest("window.cupDayLive.record({picks:{2:'Tulsa',3:'Buffalo',4:'Fresno State',6:'Alabama'}},{1:'X',2:'Kennesaw State',3:'Buffalo',4:'VOID',5:'UConn',6:'Alabama'})");
  assert.equal(form.record,'2–1');assert.equal(form.streak,'W2');
 });
+
+test('Simple view keeps the same draft, walks the bracket and preserves a sealed receipt',async()=>{
+ await simulate(between);
+ const id=await create(),store={},c=await open(id,store);
+ await c("click({dataset:{action:'viewMode'}})");
+ assert.equal(c('simple'),true);
+ assert.equal(c("main.innerHTML.match(/<article/g).length"),1);
+ assert.equal(c("stepId"),3);
+ c("pick(stepId,0);pick(stepId,0)");
+ assert.equal(c('count()'),1);
+ await c("click({dataset:{action:'next'}})");
+ assert.equal(c("stepId"),4);
+ await c("click({dataset:{action:'viewMode'}})");
+ assert.equal(c('count()'),1);
+ assert.equal(c('simple'),false);
+ await c("click({dataset:{action:'viewMode'}})");
+ assert.equal(c("stepId"),4);
+ c('for(const g of available().slice(1)){if(stepId!==g.id)jump("g"+g.id);pick(g.id,0)}');
+ assert.match(c('main.innerHTML'),/Enter total points/);
+ c('card.tie=55;render();review();confirmCard()');
+ await c('seal()');
+ assert.ok(c('sealed.receipt'));
+ const r=await open(id,store);
+ assert.equal(r('simple'),true);
+ assert.match(r('main.innerHTML'),/Picks submitted/);
+ assert.doesNotMatch(r('main.innerHTML'),/data-pick=|Game Day/);
+ assert.equal(r('sealed.receipt'),c('sealed.receipt'));
+ await r("click({dataset:{action:'viewMode'}})");
+ assert.equal(r('sealed.receipt'),c('sealed.receipt'));
+});

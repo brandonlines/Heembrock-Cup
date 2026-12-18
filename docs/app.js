@@ -222,11 +222,69 @@ async function sync(){
 function go(page){
  if(page!=='league')league=null;
  section=page;modal.close();render();window.scrollTo(0,0)}
+const viewKey='heembrock:simple';
+let simple=false,stepId=null;
+try{simple=localStorage.getItem(viewKey)==='yes'}catch{}
+if(new URLSearchParams(location.search).get('simple')==='1'){
+ simple=true;
+ try{localStorage.setItem(viewKey,'yes')}catch{}
+}
+function simpleSheet(){
+ const warn=offlineError?'<div class="callout warn">Could not check your card. <button class="txtlink" data-action="retry">Try again</button></div>':'';
+ const mine=publicData.mine;
+ const top=excluded?'<div class="callout warn">Your entry is excluded. Please contact the commissioner.</div>':warn;
+ const join=API&&!key?`<div class="easy-join">${!closed()?'<button class="solid" data-action="join">Join with a code</button>':''}<button class="outline" data-action="link">Open my private link</button></div>`:'';
+ const list=available(),left=missing();
+ const write=html=>main.innerHTML='<section class="easy-page">'+top+html+'</section>';
+ if(API&&key&&!connected&&!locked())return write(offlineError?'':'<h1>Opening your card…</h1>');
+ if(locked()||!canPick()){
+  const status=sealed?'Picks submitted':locked()?'Practice card saved':excluded?'Entry excluded':'Entries closed';
+  const scores=games.filter(g=>publicData.winners[g.id]);
+  const remaining=games.filter(g=>!publicData.winners[g.id]);
+  const group=(title,items)=>items.length?`<h2 id="${title==='Results'?'easyResults':'easyUpcoming'}" tabindex="-1">${title}</h2>${items.map(g=>{
+   const w=publicData.winners[g.id],pick=card.picks[g.id];
+   const earned=points(g,submittedAt(),pick,w);
+   return `<article class="easy-result"><p>${esc(dateText(kickoff(g),{month:'short',day:'numeric'}))} · ${esc(g.title)}${g.round==='First round'?' · '+esc(g.city):''}</p>
+    <b>${g.id===1?'Automatic bonus':pick?'You picked '+esc(pick):'No pick'}</b>
+    <div>${w?(w==='VOID'?'Game voided':esc(w)+' won')+(sealed?' · '+earned+' point'+(earned===1?'':'s'):''):timeText(g.time)+' ET'}</div></article>`;
+  }).join('')}`:'';
+  return write(`<h1>${status}</h1>${sealed?'<p>Your picks are locked. You’re all set.</p>':''}${join}
+   ${mine?'<h2>Place '+mine.rank+' of '+mine.field+' · '+mine.points+' points</h2>':''}
+   <div class="easy-join">${locked()?'<button class="outline" data-action="review">View receipt</button>':''}<button class="solid" data-page="standings">See standings</button></div>
+   ${(key||locked())&&scores.length&&remaining.length?'<button class="txtlink" data-action="easyResults">Jump to results ↓</button>':''}
+   ${key||locked()?(hasTie(card.tie)?'<p>Championship total · '+card.tie+' points</p>':'')+group('Games to come',remaining)+group('Results',scores.reverse()):'<p>Already entered? Use your private link to open your picks.</p>'}`);
+ }
+ const current=list.find(g=>g.id===stepId)||left[0]||list.at(-1);
+ stepId=current?.id;
+ const n=list.indexOf(current),pick=current&&card.picks[current.id];
+ const title=left.length?'Pick a winner':!hasTie(card.tie)?'One last question':'Ready to review';
+ const next=left.length?(pick?'next':'skip'):hasTie(card.tie)?'review':'tie';
+ const follow=left.length?(pick?'Next game':'Skip for now'):hasTie(card.tie)?'Review picks':'Enter total points';
+ write(`<div class="easy-top"><h1>${title}</h1><strong>${count()} of ${list.length} picked</strong></div>
+ <progress max="${list.length||1}" value="${count()}" aria-label="Picks made"></progress>
+ <p>${API?'Submit by '+esc(cutoffText()):'Practice only. No picks will be sent.'}</p>
+ ${join}
+ ${API&&!key?'<p>Join before submitting. You can start picking now.</p>':''}
+ ${!left.length?'<p>'+(hasTie(card.tie)?'Check your picks before submitting.':'Guess the total points both teams will score in the championship.')+'</p>':''}
+ ${current?`<div class="easy-game"><p>${esc(dateLong(current.day))}</p>${matchup(current)}
+ <div class="easy-choice" role="status">${pick?'Your pick · '+esc(pick):'Tap a team to pick it.'}</div></div>`:''}
+ <div class="easy-join">${n>0?'<button class="outline" data-jump="'+list[n-1].id+'">Previous</button>':''}
+ <button class="${pick||!left.length?'solid':'outline'}" data-action="${next}">${follow}</button></div>
+ <p id="draftState" role="status">${syncMessage()||(!storageOK?'Keep this tab open.':'')}</p>
+ ${left.length?'<button class="txtlink" data-action="review">Review all picks</button>':''}`);
+}
 function render(){
+ document.documentElement?.classList.toggle('simple',simple);
+ const change=$('#viewMode');
+ change.textContent=simple?'Full view':'Simple view';
+ change.setAttribute?.('aria-label',simple?'Full view':'Simple view');
+ $('#viewHelp').textContent=simple?'Prefer all the features?':'Want just the basics?';
+ $('#viewBar').hidden=section==='admin';
+
  if(section!=='day')window.cupDayLive?.leave();
  normalize();
- $('nav').innerHTML=Object.entries({picks:'Pick sheet',...(window.cupDayLive?.allowed()?{day:'Game Day'}:{}),standings:'Standings',history:'History',rules:'Rules'}).map(([id,label])=>`<button ${id==='day'?'data-club="open"':'data-page="'+id+'"'} ${(id===section||section==='league'&&id==='standings'&&league?.source!=='admin')?'class="on" aria-current="page"':''}>${label}</button>`).join('');
- $('#profile').innerHTML=icon('user',17)+'<span>'+esc(API&&!key?'Join pool':card.profile.name||'My profile')+'</span>';
+ $('nav').innerHTML=Object.entries(simple?{picks:'My picks',standings:'Standings',rules:'Rules'}:{picks:'Pick sheet',...(window.cupDayLive?.allowed()?{day:'Game Day'}:{}),standings:'Standings',history:'History',rules:'Rules'}).map(([id,label])=>`<button ${id==='day'?'data-club="open"':'data-page="'+id+'"'} ${(id===section||section==='league'&&id==='standings'&&league?.source!=='admin')?'class="on" aria-current="page"':''}>${label}</button>`).join('');
+ $('#profile').innerHTML=icon('user',17)+'<span>'+esc(API&&!key?'Join pool':simple?'Profile':card.profile.name||'My profile')+'</span>';
  $('#profile').classList.toggle('join-cta',!!API&&!key);
  $('#mode').textContent=API?(connected?'Online pool':offlineError?'Check connection':'Connecting…'):'Preview mode';
  $('#mobile').innerHTML='';
@@ -240,6 +298,7 @@ function render(){
  else if(adminKey&&adminData)main.insertAdjacentHTML('afterbegin',`<div class="admin-strip"><span>${icon('cup',16)} Commissioner signed in</span><div class="flex"><button class="txtlink" data-action="admin">Manage pool</button><button data-action="logout">Sign out</button></div></div>`);
 }
 function sheet(){
+ if(simple)return simpleSheet();
  const badge=locked()?(sealed?'Entry submitted':'Preview card saved'):closed()?'Entries closed':('Picks lock '+cutoffText());
  main.innerHTML=`<section class="hero"><div class="heroText"><div class="kicker">2026–27 College Football</div><h1>${lettering()}</h1><p>48 games. Straight-up picks. Early bonuses.</p><div class="deadline">${icon('lock',16)}${badge}${!API?'<span class="previewTag">Preview</span>':''}</div></div></section>
  ${offlineError?'<div class="callout warn under">Could not verify this card. Check your invitation and connection. <button data-action="retry">Retry</button></div>':''}
@@ -288,6 +347,7 @@ function matchup(g){
  ${publicData.winners[g.id]?`<div class="muted space">${publicData.winners[g.id]==='VOID'?'Game voided':(publicData.details?.[g.id]?'Final · ':'Winner · ')+scoreLine(g)}${sealed?' · '+earned+' pt'+(earned===1?'':'s'):''}</div>`:''}</article>`;
 }
 function refreshList(){
+ if(simple)return simpleSheet();
  const remaining=games.filter(g=>!publicData.winners[g.id]);
  if((sealed&&filter==='left')||(!sealed&&filter==='remaining'))filter='all';
  const list=filter==='remaining'?remaining:games.filter(g=>filter==='all'||(filter==='playoff'&&g.round)||(filter==='left'&&openGame(g,submittedAt())&&!card.picks[g.id]));
@@ -302,12 +362,14 @@ function refreshList(){
  window.cupDay?.sheet();
 }
 function jump(id){
+ if(simple&&/^g[0-9]+$/.test(id))stepId=Number(id.slice(1));
  modal.close();filter='all';if(section!=='picks'){section='picks';render()}else refreshList();
  const el=$('#'+id);window.cupDay?.reveal(el);el?.scrollIntoView({block:'center'});el?.querySelector('button:not([disabled])')?.focus({preventScroll:true});
 }
 function pick(id,j){
  if(!canPick())return;
  const g=games[id-1],opts=sides(g,resolvedPicks()),t=opts[j];if(!openGame(g,now())||!t||opts.includes(null))return;
+ if(simple&&card.picks[id]===t)return;
  const previous=count(),wasPicked=!!card.picks[id],removed=card.picks[id]===t,el=$('#g'+id),top=el.getBoundingClientRect().top;
  card.picks=eligibleDraft({...card.picks,[id]:removed?null:t},now(),publicData.winners);changedDraft();refreshList();
  const reset=previous+(removed?-1:wasPicked?0:1)-count();
@@ -498,7 +560,7 @@ function review(){
  const primary=left.length?'next':!hasTie(card.tie)?'tie':API&&!key?'join':'confirm';
  const labels={profile:'Set up profile',next:'Next unpicked game',tie:'Add tiebreaker',join:'Join pool',confirm:preview?'Save practice card':'Continue to submit'};
  show(sealed?'Entry receipt':done?'My practice card':'Review picks',`${top}
- ${window.cupDayLive?.allowed()?'<button class="solid wide space" data-club="open">Open Game Day</button>':''}
+ ${!simple&&window.cupDayLive?.allowed()?'<button class="solid wide space" data-club="open">Open Game Day</button>':''}
  <button class="reviewRow space" data-action="profile"><span>Player</span><b>${esc(card.profile.name||'Guest · Private')}</b></button>
  <button class="reviewRow" data-action="tie"><span>Title game total</span><b>${hasTie(card.tie)?card.tie+' points':'Add tiebreaker'}</b></button>
  ${games.map(g=>`<button ${done||!openGame(g,submittedAt())?'disabled':''} class="reviewRow" data-jump="${g.id}"><span>${g.id}. ${esc(g.title)}${g.round==='First round'?' · '+esc(g.city.split(',')[0]):''}</span><b style="${card.picks[g.id]?'':'color:#a4520a'}">${esc(card.picks[g.id]||(openGame(g,submittedAt())?'Pick winner':creditLabel(g)))}</b></button>`).join('')}
@@ -563,12 +625,12 @@ function boardPage(){
  main.innerHTML=`<section class="section"><div class="between"><h1>Standings</h1>${API?'<button class="outline" data-action="retry">Refresh</button>':''}</div>
  <p>2026–27 season &nbsp; / &nbsp; ${n} games scored</p>
  ${API?'<p class="muted space" id="boardAge">Updates every minute · '+(publicData.autoScores?'ESPN finals and commissioner updates':'Commissioner results')+'</p>':''}<p class="muted space">Only players who opt in are listed. Places include private entries.</p>
- ${leagueIntro()}
- ${API&&sealed&&!excluded&&publicData.leagueAvailable?`<p class="space">Your league picks · ${({private:'Private',name:'Shared with your name',number:'Shared under a number'})[leagueMode]} · <button class="txtlink" data-action="profile">Change sharing</button></p>`:''}
- ${publicData.mine?`<div class="callout space"><b>Your place · ${publicData.mine.rank} of ${publicData.mine.field}</b><p>${publicData.mine.points} points${publicData.mine.gap===null?'':' · '+publicData.mine.gap+' away from the final total'} · ${card.profile.visible?'Listed publicly':'Off the public board'}</p>${myWinChance(publicData.mine.forecast)}</div>`:''}
+ ${simple?'':leagueIntro()}
+ ${!simple&&API&&sealed&&!excluded&&publicData.leagueAvailable?`<p class="space">Your league picks · ${({private:'Private',name:'Shared with your name',number:'Shared under a number'})[leagueMode]} · <button class="txtlink" data-action="profile">Change sharing</button></p>`:''}
+ ${publicData.mine?`<div class="callout space"><b>Your place · ${publicData.mine.rank} of ${publicData.mine.field}</b><p>${publicData.mine.points} points${publicData.mine.gap===null?'':' · '+publicData.mine.gap+' away from the final total'} · ${card.profile.visible?'Listed publicly':'Off the public board'}</p>${simple?'':myWinChance(publicData.mine.forecast)}</div>`:''}
  <div class="panel">${!API||!board.length?`<div class="empty">${icon('cup',34)}<h3>${API?(offlineError?'Standings unavailable':'No public entries yet'):'No live standings in preview'}</h3><p>${API?'Players who opt in will appear here after submitting.':'See who led the field in past seasons.'}</p><button class="outline space" data-page="history">View Cup history</button></div>`:`<div class="between"><h2>${board.length} ${board.length===1?'entry':'entries'}</h2><span class="status">${n?'Scoring':'Awaiting results'}</span></div>${table(board,hasTie(total))}`}</div>
- ${Object.keys(winners).length?`<div class="panel"><h2>Game results</h2>${games.filter(g=>winners[g.id]).map(g=>`<div class="reviewRow"><span>${g.id}. ${esc(g.title)}</span><b>${scoreLine(g)}</b></div>`).join('')}</div>`:''}</section>`;
- window.cupDay?.board();
+ ${!simple&&Object.keys(winners).length?`<div class="panel"><h2>Game results</h2>${games.filter(g=>winners[g.id]).map(g=>`<div class="reviewRow"><span>${g.id}. ${esc(g.title)}</span><b>${scoreLine(g)}</b></div>`).join('')}</div>`:''}</section>`;
+ if(!simple)window.cupDay?.board();
 }
 function historyPage(){
  const all=archive(),season=all[activeYear],cfp=['Ohio State','Alabama','Clemson','Alabama','Clemson','LSU','Alabama','Georgia','Georgia','Michigan','Ohio State','Indiana'];
@@ -816,6 +878,26 @@ async function click(b){
  }
  if(d.replace)return manage('rotate',{id:d.replace});
  switch(d.action){
+ case 'viewMode':{
+  simple=!simple;
+  try{localStorage.setItem(viewKey,simple?'yes':'no')}catch{toast('This view will last until you reload.')}
+  if(location.search?.includes('simple=')){
+   const params=new URLSearchParams(location.search);params.delete('simple');
+   history.replaceState(null,'',location.pathname+(params.size?'?'+params:'')+location.hash);
+  }
+  filter='all';stepId=null;
+  go(['standings','rules'].includes(section)?section:'picks');
+  $('#viewMode').focus({preventScroll:true});
+  return;
+ }
+ case 'easyResults':{
+  const results=$('#easyResults');results?.focus();results?.scrollIntoView({block:'start'});return;
+ }
+ case 'skip':{
+  const left=missing(),next=left.find(g=>g.id>stepId)||left[0];
+  if(next&&next.id!==stepId)jump('g'+next.id);else review();
+  return;
+ }
  case 'close':modal.close();break;
  case 'setup':return setup();
  case 'profile':if(section==='admin'||section==='league'||section==='day')go('picks');return profileForm();
