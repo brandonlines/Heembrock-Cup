@@ -288,14 +288,16 @@ function matchup(g){
  ${publicData.winners[g.id]?`<div class="muted space">${publicData.winners[g.id]==='VOID'?'Game voided':(publicData.details?.[g.id]?'Final · ':'Winner · ')+scoreLine(g)}${sealed?' · '+earned+' pt'+(earned===1?'':'s'):''}</div>`:''}</article>`;
 }
 function refreshList(){
- const list=games.filter(g=>filter==='all'||(filter==='playoff'&&g.round)||(filter==='left'&&openGame(g,submittedAt())&&!card.picks[g.id]));
- $('#filters').innerHTML=[['all','All games',48],['left','Unpicked',missing().length],['playoff','CFP',11]].map(([f,label,n])=>`<button data-filter="${f}" aria-pressed="${f===filter}" class="${f===filter?'on':''}">${label}<b>${n}</b></button>`).join('');
+ const remaining=games.filter(g=>!publicData.winners[g.id]);
+ if((sealed&&filter==='left')||(!sealed&&filter==='remaining'))filter='all';
+ const list=filter==='remaining'?remaining:games.filter(g=>filter==='all'||(filter==='playoff'&&g.round)||(filter==='left'&&openGame(g,submittedAt())&&!card.picks[g.id]));
+ $('#filters').innerHTML=[['all','All games',48],sealed?['remaining','Remaining',remaining.length]:['left','Unpicked',missing().length],['playoff','CFP',11]].map(([f,label,n])=>`<button data-filter="${f}" aria-pressed="${f===filter}" class="${f===filter?'on':''}">${label}<b>${n}</b></button>`).join('');
  let last='';
  $('#games').innerHTML=list.map(g=>{
   const n=list.filter(x=>x.day===g.day).length;
   const heading=last!==g.day?`<div class="date" id="day${g.day}"><h2>${dateLong(g.day)}</h2><span>${n} game${n>1?'s':''}</span></div>`:'';
   last=g.day;return heading+matchup(g);
- }).join('')+(!list.length?'<div class="empty space"><h3>All available games picked</h3><button class="txtlink" data-action="review">Review your entry</button></div>':'')+`<div class="panel under" id="tie"><h3>Championship tiebreaker</h3><p class="space">Predict the combined final score of both teams, including overtime. Closest wins.</p><button class="outline space" data-action="tie">${hasTie(card.tie)?card.tie+' points'+(canPick()?' · Edit':''):'Add total points'}</button><button class="solid wide space" data-action="review">${locked()?'View card':'Review picks'} ${icon('right',17)}</button></div>`;
+ }).join('')+(!list.length?sealed?'<div class="empty space"><h3>All games settled</h3><button class="txtlink" data-filter="all">See all results</button></div>':'<div class="empty space"><h3>All available games picked</h3><button class="txtlink" data-action="review">Review your entry</button></div>':'')+`<div class="panel under" id="tie"><h3>Championship tiebreaker</h3><p class="space">Predict the combined final score of both teams, including overtime. Closest wins.</p><button class="outline space" data-action="tie">${hasTie(card.tie)?card.tie+' points'+(canPick()?' · Edit':''):'Add total points'}</button><button class="solid wide space" data-action="review">${locked()?'View card':'Review picks'} ${icon('right',17)}</button></div>`;
  progress();
  window.cupDay?.sheet();
 }

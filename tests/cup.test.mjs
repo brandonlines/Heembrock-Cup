@@ -696,6 +696,7 @@ test('league solver matches exhaustive finishes and every displayed winning path
 test('submission explicitly chooses sharing, then profile changes never edit picks or public visibility',async()=>{
  await simulate(first);
  const k=await create(),client=await open(k);
+ assert.match(client("$('#filters').innerHTML"),/Unpicked/);
  await client('editProfile({name:"League Tester",email:"",visible:false})');
  client('card.tie=48;for(const g of available())pick(g.id,0);review();confirmCard()');
  assert.match(client('modal.innerHTML'),/League pick sharing/);
@@ -706,9 +707,20 @@ test('submission explicitly chooses sharing, then profile changes never edit pic
  const sealed=(await rpc('me',{key:k})).entry;
  assert.ok(sealed.receipt);
  assert.equal(client('leagueMode'),'number');
+ assert.match(client("$('#filters').innerHTML"),/Remaining/);
+ assert.doesNotMatch(client("$('#filters').innerHTML"),/Unpicked/);
+ client("filter='remaining';publicData.winners[2]='Tulsa';refreshList()");
+ assert.doesNotMatch(client("$('#games').innerHTML"),/Salute to Veterans Bowl/);
+ assert.match(client("$('#games').innerHTML"),/Frisco Football Classic/);
  await client("window.cupDayLive.action('open')");
  assert.match(client('main.innerHTML'),/Limited view/);
+ assert.match(client('main.innerHTML'),/id="gd-library" hidden/);
+ // The minimal DOM fixture does not parse attributes from main.innerHTML.
+ client("$('#gd-library').hidden=true");
+ await client("window.cupDayLive.action('more')");
+ assert.equal(client("$('#gd-library').hidden"),false);
  await client("window.cupDayLive.action('drama')");
+ assert.equal(client("$('#gd-library').hidden"),true);
  assert.match(client('main.innerHTML'),/Cup Wrapped/);
  await client("window.cupDayLive.action('shuffle')");
  assert.match(client("$('#pr-shuffle').innerHTML"),/Hypothetical/);

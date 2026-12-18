@@ -102,11 +102,13 @@ window.cupDayLive=(()=>{
  }
  function rooting(){
   const matchups=Object.entries(snap.guide||{});
-  return `<div class="gd-card"><h2>Who to root for</h2>${matchups.length?note('Your chance of first if each team wins. We highlight an advantage only when it stands out from simulation noise.')+matchups.map(([id,pair])=>{
+  const cards=matchups.map(([id,pair])=>{
    const g=games[id-1],teams=sides(g,snap.winners);
    const best=edge(pair);
    return `<div class="gd-match"><small>${esc(title(g))} · ${today(g)}</small><b class="gd-edge">${best<0?'No clear edge':'Root for '+esc(teams[best])}</b><div class="gd-pair">${pair.map(([n,h],i)=>`<div class="${best===i?'fav':''}">${esc(teams[i])}<b>${pct(h,n)}</b></div>`).join('')}</div></div>`;
-  }).join(''):note(snap.winners[48]?'Championship settled.':'Waiting for the next slate of confirmed matchups and its forecast.')}</div>`;
+  });
+  const more=cards.length>2?'<details><summary>Show '+(cards.length-2)+' more games</summary>'+cards.slice(2).join('')+'</details>':'';
+  return '<div class="gd-card"><h2>Who to root for</h2>'+(cards.length?note('Your Cup chances if each team wins. Close calls show no clear edge.')+cards.slice(0,2).join('')+more:note(snap.winners[48]?'Championship settled.':'Waiting for the next confirmed matchups and forecast.'))+'</div>';
  }
  function board(list){
   return `<div class="gd-table"><div><span>Rank</span><span>Player</span><span>Run</span><span>Pts</span><span>First</span></div>${list.map(e=>`<div class="${e.mine?'gd-you':''}"><b>${place(e)??'—'} ${movement(e)}</b><strong>${label(e)}</strong><span class="${e.last?'up':'down'}">${e.streak}</span><b>${e.points}</b><b>${chance(e.wins,snap.n)}</b></div>`).join('')}</div>`;
@@ -138,6 +140,31 @@ window.cupDayLive=(()=>{
   if(snap.mode==='private')return note('Your picks are private. To share early, change League pick sharing in My profile, then return here.');
   return `<div class="gd-consent">${note('Other submitted players '+(snap.early?'can now see':'will see')+' your picks, title total and forecast '+(snap.mode==='name'?'with your name':'under a number')+(snap.early?'. Turning off early sharing cannot recall copies.':' at lockout. You can share sooner below.'))}${btn('share',snap.early?'Stop early sharing':'Share my picks early')}</div>`;
  }
+ function navigation(extra){
+  const mainViews={home:'Overview',table:'Rankings',rivals:'Rivalries'};
+  const tools={votes:['Pick splits','How the pool voted'],survival:['Survival','Your path to first'],analytics:['Matchups','Compare picks with the model'],herald:['Herald','Recaps and your roast'],cabinet:['Trophies','Badges and scorecard'],drama:['Drama','Cup Wrapped and Chaos'],replay:['Replay','Watch the standings change']};
+  const groups=[['Explore the numbers',['votes','survival','analytics']],['Around the Cup',['herald','cabinet','drama','replay']]];
+  const menu=groups.map(([heading,ids])=>{
+   const links=ids.filter(id=>id==='votes'||Object.hasOwn(extra,id)).map(id=>{
+    const [label,description]=tools[id];
+    return `<button type="button" data-club="${id}" aria-pressed="${view===id}"><b>${label}</b><span>${description}</span></button>`;
+   }).join('');
+   return links?'<div><h3>'+heading+'</h3>'+links+'</div>':'';
+  }).join('');
+  return `<div class="gd-nav" role="group" aria-label="Game Day views">
+   <div class="gd-tabs">${Object.entries(mainViews).map(([id,t])=>`<button data-club="${id}" aria-pressed="${view===id}">${t}</button>`).join('')}
+   <button id="gd-more" data-club="more" aria-expanded="false" aria-controls="gd-library" class="${tools[view]?'selected':''}">More <span aria-hidden="true">⌄</span></button></div>
+   <div class="gd-library" id="gd-library" hidden>${menu}</div>
+   ${tools[view]?'<div class="gd-current">'+tools[view][0]+' · '+tools[view][1]+'</div>':''}
+  </div>`;
+ }
+ function disclosure(){
+  const visibility=snap.legacy?'Limited view':snap.mode==='private'?'Picks private':snap.early?'Sharing early':'Sharing at lockout';
+  const counts=snap.rows.length+' of '+snap.field+' cards visible';
+  return `<div class="gd-info">${snap.locked&&!snap.legacy?'<span>'+counts+'</span>':'<details id="gd-privacy"><summary>'+visibility+'</summary>'+sharing()+'</details>'}
+  <details id="gd-method"><summary>${snap.n===1?'Final results':snap.n?'Forecast details':snap.legacy?'About this view':'Updating odds'}</summary>
+  ${note(counts+'. '+(snap.n===50000?'50,000 simulations include every entry. Ties count as first. ':snap.n===1?'Final standings include any applicable tiebreaker. ':snap.legacy?'':'Waiting for the latest forecast. ')+'Checks for updates every minute. Records exclude automatic bonuses, missed picks and void games.')}</details></div>`;
+ }
  function paint(){
   if(!allowed()||!snap)return go('picks');
   const list=rows(),me=list.find(e=>e.mine);
@@ -145,16 +172,29 @@ window.cupDayLive=(()=>{
   const stats=[['Rank',place(me)?'#'+place(me):'—'],['Points',me.points],['Record',me.record],['Streak',me.streak],['Points left',me.ceiling-me.points]];
   window.cupPress?.stop();
   const extra=window.cupPress?{herald:'Herald',cabinet:'Trophies',survival:'Survival',analytics:'Matchups',replay:'Replay',...(window.cupPress.clinches?{drama:'Drama'}:{})}:{};
-  const views={home:'Overview',rivals:'Rivalries',votes:'Pick splits',table:'Rankings',...extra};
+  const expanded=$('#gd-more')?.getAttribute?.('aria-expanded')==='true';
+  const openInfo=['gd-privacy','gd-method'].filter(id=>$('#'+id)?.open);
   main.innerHTML=`<section class="section gd"><div class="between"><h1>Game Day</h1><div class="flex">${btn('refresh','Refresh','txtlink')}${btn('tv','TV mode')}</div></div>
   <div class="gd-hero"><div><small>JAMES HEEMBROCK CUP · ${snap.field} ENTRIES</small><strong>${result||chance(me.wins,snap.n)}</strong>${result?'Final result':'Your chance of first'}</div>
   <div class="gd-stats">${stats.map(([k,v])=>`<div><b>${v}</b>${k}</div>`).join('')}</div></div>
-  ${note(snap.rows.length+' of '+snap.field+' cards visible · '+(snap.n===50000?'50,000 simulations across the full field':snap.n===1?'Final results':snap.legacy?'Limited view':'Forecast updating')+' · Refreshes every minute')}
-  ${sharing()}
-  <div class="gd-tabs">${Object.entries(views).map(([id,t])=>`<button data-club="${id}" aria-pressed="${view===id}">${t}</button>`).join('')}</div>
+  ${disclosure()}
+  ${navigation(extra)}
+  <div id="gd-view" tabindex="-1" aria-label="Game Day content" role="region">
   ${Object.hasOwn(extra,view)?window.cupPress.paint(view,snap,list):view==='home'?`<div class="gd-grid">${rooting()}${trend(list,me)}</div>`:`<div class="gd-card">${view==='rivals'?compare(list,me):view==='votes'?distribution(list,me):'<h2>Rankings</h2>'+board(list)+note('Arrows compare full-field places with the previous recorded result. Only visible cards appear here.')}</div>`}
-  ${note('Records and streaks use settled picks in schedule order. Automatic bonuses, missed picks and void games are excluded.')}</section>`;
+  </div>${btn('backNav','↑ Back to Game Day menu','gd-return')}</section>`;
+  if(expanded)menuOpen(true);
+  for(const id of openInfo){const el=$('#'+id);if(el)el.open=true}
  }
+ function menuOpen(open){
+  const trigger=$('#gd-more'),panel=$('#gd-library');
+  if(!trigger||!panel)return;
+  panel.hidden=!open;trigger.setAttribute?.('aria-expanded',String(open));
+ }
+ document.addEventListener('keydown',e=>{
+  if(section==='day'&&e.key==='Escape'&&$('#gd-library')?.hidden===false){
+   menuOpen(false);$('#gd-more')?.focus();
+  }
+ });
  function showSlide(){
   const box=$('#gd-screen');if(!box||!snap)return;
   const list=rows(),slides=[];
@@ -187,7 +227,18 @@ window.cupDayLive=(()=>{
   if(cmd==='tv')return startTV();
   if(cmd==='refresh')return load();
   if(cmd==='share')return load(false,{mode:snap.mode,enabled:!snap.early});
+  if(cmd==='backNav'){
+   $('.gd-nav').scrollIntoView({block:'start'});
+   ($('.gd-tabs [aria-pressed="true"]')||$('#gd-more')).focus({preventScroll:true});
+   return;
+  }
+  if(cmd==='more'){menuOpen($('#gd-library')?.hidden);return}
+  menuOpen(false);
   view=cmd;paint();
+  const target=$('.gd-tabs [aria-pressed="true"]')||$('#gd-more');
+  target?.focus({preventScroll:true});
+  const nav=$('.gd-nav');
+  if(nav&&nav.getBoundingClientRect().top<0)nav.scrollIntoView({block:'start'});
  }
  document.addEventListener('input',e=>{
   if(e.target.id==='pr-progress'&&section==='day'&&view==='replay')action('scrub');
